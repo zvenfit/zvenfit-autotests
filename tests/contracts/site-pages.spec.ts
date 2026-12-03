@@ -27,14 +27,15 @@ test.describe('Контракт всех страниц из актуально�
       const bodyText = (await page.locator('body').innerText()).trim();
       expect(bodyText.length, `Страница ${route} почти пустая`).toBeGreaterThan(100);
 
+      if (!legalRoutes.has(route)) {
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      }
+
       if (trainerProfileRoutes.includes(route)) {
-        await expect(page.locator('h2.heading-page').first()).toBeVisible();
         await expect(page.getByRole('link', { name: 'Записаться к тренеру' })).toHaveAttribute(
           'href',
           '/forma-dlya-zayavki/',
         );
-      } else if (!legalRoutes.has(route)) {
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       }
     });
   }

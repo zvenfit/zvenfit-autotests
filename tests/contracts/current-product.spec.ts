@@ -20,7 +20,11 @@ test.describe('Актуальные продуктовые блоки', () => {
   test('главная отражает три направления, две площадки и мобильное приложение', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' });
 
-    await expect(page.getByRole('heading', { level: 1, name: 'zvenfit' })).toBeVisible();
+    await expect(page.getByRole('heading', {
+      level: 1,
+      name: 'Фитнес-клуб и пилатес на реформере в Звенигороде.',
+      exact: true,
+    })).toBeVisible();
     await expect(page.locator('a[href="/trenazhernyj-zal/"]').first()).toBeAttached();
     await expect(page.locator('a[href="/gruppovye-trenirovki/"]').first()).toBeAttached();
     await expect(page.locator('a[href="/pilates-na-reformere/"]').first()).toBeAttached();
