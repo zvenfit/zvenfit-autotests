@@ -25,6 +25,16 @@ type NetworkOptions = {
   allowRuntimeResources?: boolean;
 };
 
+function astroVendorType(pathname: string): 'script' | 'stylesheet' | 'font' | undefined {
+  if (!pathname.startsWith('/_astro/')) return;
+
+  // Astro inserts the build hash immediately before the original extension.
+  const basename = pathname.slice(pathname.lastIndexOf('/') + 1).replace(/\.[\w-]{6,}(?=\.[^.]+$)/, '');
+  if (/^(?:jquery(?:-\d+(?:\.\d+)*)?|webflow)(?:\.min)?\.js$/i.test(basename)) return 'script';
+  if (/^(?:normalize|webflow)(?:\.min)?\.css$/i.test(basename)) return 'stylesheet';
+  if (/\.(?:woff2?|ttf|otf)$/i.test(basename)) return 'font';
+}
+
 export async function blockNonEssentialResources(
   page: Page,
   baseURL: string,
@@ -40,7 +50,17 @@ export async function blockNonEssentialResources(
     const request = route.request();
     const requestUrl = request.url();
     const resourceType = request.resourceType();
-    const requestOrigin = new URL(requestUrl).origin;
+    const url = new URL(requestUrl);
+    if (['image', 'media'].includes(resourceType)) return route.abort();
+
+    if (url.origin === allowedOrigin) {
+      const vendorType = astroVendorType(url.pathname);
+      if (!vendorType) return route.continue();
+
+      const allowed = vendorType === 'script' ? allowRuntimeResources : allowLayoutResources;
+      return allowed && resourceType === vendorType ? route.continue() : route.abort();
+    }
+
     const isAllowedLayoutResource =
       allowLayoutResources &&
       ['font', 'stylesheet'].includes(resourceType) &&
@@ -52,16 +72,7 @@ export async function blockNonEssentialResources(
     const isAllowedExternalDocument =
       allowExternalDocuments && resourceType === 'document';
 
-    if (['image', 'media'].includes(resourceType)) {
-      return route.abort();
-    }
-
-    if (
-      requestOrigin !== allowedOrigin &&
-      !isAllowedExternalDocument &&
-      !isAllowedLayoutResource &&
-      !isAllowedRuntimeResource
-    ) {
+    if (!isAllowedExternalDocument && !isAllowedLayoutResource && !isAllowedRuntimeResource) {
       return route.abort();
     }
 
