@@ -35,30 +35,26 @@ function astroVendorType(pathname: string): 'script' | 'stylesheet' | 'font' | u
   if (/\.(?:woff2?|ttf|otf)$/i.test(basename)) return 'font';
 }
 
-export async function blockNonEssentialResources(
-  page: Page,
+export function createResourceFilter(
   baseURL: string,
   {
     allowExternalDocuments = true,
     allowLayoutResources = false,
     allowRuntimeResources = false,
   }: NetworkOptions = {},
-): Promise<void> {
+) {
   const allowedOrigin = new URL(baseURL).origin;
 
-  await page.route('**/*', route => {
-    const request = route.request();
-    const requestUrl = request.url();
-    const resourceType = request.resourceType();
-    const url = new URL(requestUrl);
-    if (['image', 'media'].includes(resourceType)) return route.abort();
+  return (requestUrl: string, resourceType: string): boolean => {
+    if (['image', 'media'].includes(resourceType)) return false;
 
+    const url = new URL(requestUrl);
     if (url.origin === allowedOrigin) {
       const vendorType = astroVendorType(url.pathname);
-      if (!vendorType) return route.continue();
+      if (!vendorType) return true;
 
       const allowed = vendorType === 'script' ? allowRuntimeResources : allowLayoutResources;
-      return allowed && resourceType === vendorType ? route.continue() : route.abort();
+      return allowed && resourceType === vendorType;
     }
 
     const isAllowedLayoutResource =
@@ -69,13 +65,19 @@ export async function blockNonEssentialResources(
       allowRuntimeResources &&
       resourceType === 'script' &&
       runtimeResourcePrefixes.some(prefix => requestUrl.startsWith(prefix));
-    const isAllowedExternalDocument =
-      allowExternalDocuments && resourceType === 'document';
+    const isAllowedExternalDocument = allowExternalDocuments && resourceType === 'document';
+    return isAllowedLayoutResource || isAllowedRuntimeResource || isAllowedExternalDocument;
+  };
+}
 
-    if (!isAllowedExternalDocument && !isAllowedLayoutResource && !isAllowedRuntimeResource) {
-      return route.abort();
-    }
-
-    return route.continue();
+export async function blockNonEssentialResources(
+  page: Page,
+  baseURL: string,
+  options: NetworkOptions = {},
+): Promise<void> {
+  const isAllowed = createResourceFilter(baseURL, options);
+  await page.route('**/*', route => {
+    const request = route.request();
+    return isAllowed(request.url(), request.resourceType()) ? route.continue() : route.abort();
   });
 }
