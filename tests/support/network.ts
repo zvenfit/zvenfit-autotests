@@ -25,22 +25,38 @@ type NetworkOptions = {
   allowRuntimeResources?: boolean;
 };
 
-export async function blockNonEssentialResources(
-  page: Page,
+function astroVendorType(pathname: string): 'script' | 'stylesheet' | 'font' | undefined {
+  if (!pathname.startsWith('/_astro/')) return;
+
+  // Astro inserts the build hash immediately before the original extension.
+  const basename = pathname.slice(pathname.lastIndexOf('/') + 1).replace(/\.[\w-]{6,}(?=\.[^.]+$)/, '');
+  if (/^(?:jquery(?:-\d+(?:\.\d+)*)?|webflow)(?:\.min)?\.js$/i.test(basename)) return 'script';
+  if (/^(?:normalize|webflow)(?:\.min)?\.css$/i.test(basename)) return 'stylesheet';
+  if (/\.(?:woff2?|ttf|otf)$/i.test(basename)) return 'font';
+}
+
+export function createResourceFilter(
   baseURL: string,
   {
     allowExternalDocuments = true,
     allowLayoutResources = false,
     allowRuntimeResources = false,
   }: NetworkOptions = {},
-): Promise<void> {
+) {
   const allowedOrigin = new URL(baseURL).origin;
 
-  await page.route('**/*', route => {
-    const request = route.request();
-    const requestUrl = request.url();
-    const resourceType = request.resourceType();
-    const requestOrigin = new URL(requestUrl).origin;
+  return (requestUrl: string, resourceType: string): boolean => {
+    if (['image', 'media'].includes(resourceType)) return false;
+
+    const url = new URL(requestUrl);
+    if (url.origin === allowedOrigin) {
+      const vendorType = astroVendorType(url.pathname);
+      if (!vendorType) return true;
+
+      const allowed = vendorType === 'script' ? allowRuntimeResources : allowLayoutResources;
+      return allowed && resourceType === vendorType;
+    }
+
     const isAllowedLayoutResource =
       allowLayoutResources &&
       ['font', 'stylesheet'].includes(resourceType) &&
@@ -49,22 +65,19 @@ export async function blockNonEssentialResources(
       allowRuntimeResources &&
       resourceType === 'script' &&
       runtimeResourcePrefixes.some(prefix => requestUrl.startsWith(prefix));
-    const isAllowedExternalDocument =
-      allowExternalDocuments && resourceType === 'document';
+    const isAllowedExternalDocument = allowExternalDocuments && resourceType === 'document';
+    return isAllowedLayoutResource || isAllowedRuntimeResource || isAllowedExternalDocument;
+  };
+}
 
-    if (['image', 'media'].includes(resourceType)) {
-      return route.abort();
-    }
-
-    if (
-      requestOrigin !== allowedOrigin &&
-      !isAllowedExternalDocument &&
-      !isAllowedLayoutResource &&
-      !isAllowedRuntimeResource
-    ) {
-      return route.abort();
-    }
-
-    return route.continue();
+export async function blockNonEssentialResources(
+  page: Page,
+  baseURL: string,
+  options: NetworkOptions = {},
+): Promise<void> {
+  const isAllowed = createResourceFilter(baseURL, options);
+  await page.route('**/*', route => {
+    const request = route.request();
+    return isAllowed(request.url(), request.resourceType()) ? route.continue() : route.abort();
   });
 }
