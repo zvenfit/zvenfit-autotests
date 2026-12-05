@@ -25,7 +25,8 @@ test('direct CSS is measured; CSS 302 → 200 makes the series unusable', async 
   await writeFile(path.join(root, 'dist/sitemap.xml'), '<urlset><url><loc>https://zvenfit.ru/</loc></url></urlset>');
   const sha = 'a'.repeat(40);
   let cssStatus = 200;
-  let stylesheetHits = 0;
+  let directHits = 0;
+  let finalHits = 0;
   const server = createServer((req, res) => {
     if (req.url === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html', 'x-amz-meta-deployed-sha': sha });
@@ -35,7 +36,8 @@ test('direct CSS is measured; CSS 302 → 200 makes the series unusable', async 
     } else if (req.url === '/first.css' && cssStatus !== 200) {
       res.writeHead(cssStatus).end();
     } else if (req.url === '/first.css' || req.url === '/final.css') {
-      stylesheetHits++;
+      if (req.url === '/final.css') finalHits++;
+      else directHits++;
       res.writeHead(200, { 'Content-Type': 'text/css' }).end('h1 { color: green }');
     } else {
       res.writeHead(404).end();
@@ -51,7 +53,7 @@ test('direct CSS is measured; CSS 302 → 200 makes the series unusable', async 
   const run = (extra = {}) => exec(process.execPath, [measure, '/'], { env: { ...env, ...extra } });
   const direct = (await run()).stdout.trim().split('\n').map(line => JSON.parse(line));
   assert.equal(direct.length, 3);
-  assert.equal(stylesheetHits, 3);
+  assert.equal(directHits, 3);
   for (const row of direct) {
     assert.ok(row.bytesByType.Stylesheet > 0);
     assert.equal(row.frontendCommit, sha);
@@ -68,6 +70,7 @@ test('direct CSS is measured; CSS 302 → 200 makes the series unusable', async 
     }
     return true;
   });
+  assert.equal(finalHits, 3);
   for (const status of [204, 304]) {
     cssStatus = status;
     await assert.rejects(run, error => {
