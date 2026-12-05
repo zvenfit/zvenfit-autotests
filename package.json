@@ -17,7 +17,8 @@
     "serve:frontend": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/static-server.ts",
     "serve:staging-proxy": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/connect-retry-proxy.ts",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run test"
+    "test:metrics": "node --test scripts/__tests__/mobile-pages.test.cjs",
+    "check": "npm run typecheck && npm run test:metrics && npm run test"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
