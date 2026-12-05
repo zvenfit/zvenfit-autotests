@@ -35,6 +35,31 @@ npm run test:staging  # protected staging smoke; нужны только Basic A
 npm run report        # открыть последний HTML-отчёт
 ```
 
+## Мобильные замеры страниц
+
+Измеритель запускает Chromium из `package-lock.json`. Для каждого URL из
+`dist/sitemap.xml` и для `/404.html` он выполняет три холодных открытия в профиле
+Pixel 7. Можно передать один или несколько путей для точечной проверки.
+В `ZVENFIT_FRONTEND_PATH` укажите каталог сборки фронтенда, содержащий `dist/`.
+Для локальной сборки используйте `PLAYWRIGHT_BASE_URL=http://localhost:4173`:
+этот origin разрешён для шрифтов в бакете ZvenFit.
+
+```bash
+npm ci
+npx playwright install chromium
+PLAYWRIGHT_BASE_URL=https://zvenfit.ru node scripts/measure-mobile-pages.cjs > before.jsonl
+node scripts/compare-mobile-pages.cjs --medians before.jsonl > before.json
+# После выкладки повторите измерение с соответствующей версией sitemap.
+PLAYWRIGHT_BASE_URL=https://zvenfit.ru node scripts/measure-mobile-pages.cjs > after.jsonl
+node scripts/compare-mobile-pages.cjs before.json after.jsonl
+```
+
+Команда сравнения принимает полную серию JSONL или JSON с точными медианами.
+Она считает разницы до округления и показывает обе версии каждой страницы.
+Прочерк означает, что для этой стороны нет замера. Сохраните исходные прогоны
+вне репозитория автотестов. Неполную серию с ошибками измеритель завершает
+ненулевым кодом.
+
 ## Автоматические проверки
 
 GitHub Actions использует два checkout: текущий `zvenfit-autotests` и
