@@ -3,7 +3,7 @@
 const { chromium, devices } = require('@playwright/test');
 const { readFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
-const { currentProfileDigest } = require('./mobile-page-profile.cjs');
+const { currentProfileDigest, isProductionOrigin } = require('./mobile-page-profile.cjs');
 
 const origin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:43987').origin;
 const expectedSha = process.env.EXPECTED_DEPLOYED_SHA;
@@ -57,8 +57,11 @@ async function measure(browser, route) {
     // CDP loadingFinished describes the final response only. A redirected
     // asset cannot supply a comparable request/byte total for this profile.
     page.on('response', response => {
-      if ([301, 302, 303, 307, 308].includes(response.status())) {
-        failures.push([response.url(), 'HTTP redirect ' + response.status()]);
+      const status = response.status();
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        failures.push([response.url(), 'HTTP redirect ' + status]);
+      } else if ([204, 205, 304].includes(status) && staticTypes.has(response.request().resourceType())) {
+        failures.push([response.url(), 'HTTP ' + status + ' without a resource body on a cold load']);
       }
     });
     page.on('requestfinished', request => pending.delete(request));
@@ -144,8 +147,7 @@ async function measure(browser, route) {
 }
 
 async function main() {
-  const production = ['zvenfit.ru', 'www.zvenfit.ru'].includes(new URL(origin).hostname);
-  if ((production || expectedSha !== undefined) && !/^[0-9a-f]{40}$/.test(expectedSha ?? '')) {
+  if ((isProductionOrigin(origin) || expectedSha !== undefined) && !/^[0-9a-f]{40}$/.test(expectedSha ?? '')) {
     throw new Error('Set EXPECTED_DEPLOYED_SHA to the full frontend commit for this run');
   }
   const profileDigest = currentProfileDigest();

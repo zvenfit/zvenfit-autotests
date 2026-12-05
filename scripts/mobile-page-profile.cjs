@@ -21,7 +21,7 @@ function currentProfileDigest() {
 const directLoadProfiles = new Set([
   '46a5cd7d7700bd320bdc6fc48b5c32b562b9083fd01dd18f8bdc617b95b2e840', // Historical v3.4.1 probe.
   '404f716d0f761014d8c1f9680c4012f3acc5d3e927d72b82e11ee247667bd46e', // Coverage and SHA checks.
-  '8de206692ba3b6608aa365798b5fdd330f0be98c4e95821c9ee7e19980d43ceb', // Also rejects redirects.
+  'e089e85fab01d7bb85e04b723a320e71268c7f5920522ca3d2ed1f2ae21f01aa', // Rejects redirects and bodyless static responses.
 ]);
 
 function compatibleProfiles(before, after) {
@@ -29,4 +29,9 @@ function compatibleProfiles(before, after) {
   return before === after || (directLoadProfiles.has(before) && directLoadProfiles.has(after));
 }
 
-module.exports = { currentProfileDigest, compatibleProfiles };
+function isProductionOrigin(origin) {
+  const hostname = new URL(origin).hostname.replace(/\.$/, '');
+  return hostname === 'zvenfit.ru' || hostname === 'www.zvenfit.ru';
+}
+
+module.exports = { currentProfileDigest, compatibleProfiles, isProductionOrigin };

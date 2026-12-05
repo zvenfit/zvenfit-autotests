@@ -1,6 +1,6 @@
 // Inputs are cold navigation samples (.jsonl) or a saved median series (.json).
 const { readFileSync } = require('node:fs');
-const { compatibleProfiles } = require('./mobile-page-profile.cjs');
+const { compatibleProfiles, isProductionOrigin } = require('./mobile-page-profile.cjs');
 
 const sampleKeys = ['bytes', 'requests', 'sameOrigin', 'ttfbMs', 'fcpMs', 'lcpMs', 'loadMs', 'cls'];
 const metricKeys = [...sampleKeys, 'imageBytes', 'styleScriptFontBytes'];
@@ -64,7 +64,7 @@ function readSeries(file) {
   if (data.frontendCommit != null && !/^[0-9a-f]{40}$/.test(data.frontendCommit)) {
     throw new Error('Invalid frontend commit in ' + file);
   }
-  if (data.profileDigest && ['zvenfit.ru', 'www.zvenfit.ru'].includes(new URL(data.origin).hostname) && !data.frontendCommit) {
+  if (data.profileDigest && isProductionOrigin(data.origin) && !data.frontendCommit) {
     throw new Error('Missing production frontend commit in ' + file);
   }
   const routes = new Set();
