@@ -3,8 +3,10 @@
 const { chromium, devices } = require('@playwright/test');
 const { readFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
+const { currentProfileDigest } = require('./mobile-page-profile.cjs');
 
 const origin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:43987').origin;
+const expectedSha = process.env.EXPECTED_DEPLOYED_SHA;
 const frontend = process.env.ZVENFIT_FRONTEND_PATH ?? path.resolve(__dirname, '../../zvenfit-frontend');
 const staticTypes = new Set(['script', 'stylesheet', 'font', 'image', 'media']);
 const assetPrefixes = [
@@ -51,6 +53,13 @@ async function measure(browser, route) {
       if (!eligible(request)) return handler.abort();
       pending.add(request);
       return handler.continue();
+    });
+    // CDP loadingFinished describes the final response only. A redirected
+    // asset cannot supply a comparable request/byte total for this profile.
+    page.on('response', response => {
+      if ([301, 302, 303, 307, 308].includes(response.status())) {
+        failures.push([response.url(), 'HTTP redirect ' + response.status()]);
+      }
     });
     page.on('requestfinished', request => pending.delete(request));
     page.on('requestfailed', request => {
@@ -120,28 +129,44 @@ async function measure(browser, route) {
     if (!timings.fcpMs || !timings.lcpMs || !timings.loadMs || !totals.bytes) {
       throw new Error('Missing timing or transfer data for ' + route);
     }
-    const expectedSha = process.env.EXPECTED_DEPLOYED_SHA;
-    if (expectedSha && await navigation.headerValue('x-amz-meta-deployed-sha') !== expectedSha) {
+    const frontendCommit = await navigation.headerValue('x-amz-meta-deployed-sha');
+    if (expectedSha && frontendCommit !== expectedSha) {
       throw new Error('Unexpected deployed SHA for ' + route);
     }
-    return { ...totals, ...timings, status: navigation.status(), failures, pending: pending.size };
+    const status = navigation.status();
+    if (status !== 200 && !(route === '/404.html' && status === 404)) {
+      throw new Error('Unexpected document status ' + status);
+    }
+    return { ...totals, ...timings, frontendCommit, status, failures, pending: pending.size };
   } finally {
     await context.close();
   }
 }
 
 async function main() {
+  const production = ['zvenfit.ru', 'www.zvenfit.ru'].includes(new URL(origin).hostname);
+  if ((production || expectedSha !== undefined) && !/^[0-9a-f]{40}$/.test(expectedSha ?? '')) {
+    throw new Error('Set EXPECTED_DEPLOYED_SHA to the full frontend commit for this run');
+  }
+  const profileDigest = currentProfileDigest();
   const routes = routesToMeasure();
   const browser = await chromium.launch();
   try {
     for (let run = 1; run <= 3; run++) {
       for (const route of routes) {
-        const sample = { at: new Date().toISOString(), origin, browser: browser.version(), route, run };
+        const sample = { at: new Date().toISOString(), origin, browser: browser.version(), profileDigest, route, run };
         try {
           const result = await measure(browser, route);
           console.log(JSON.stringify({ ...sample, ...result }));
-          if (result.failures.length || result.pending) process.exitCode = 1;
+          if (result.failures.length || result.pending) {
+            for (const [resource, reason] of result.failures) {
+              console.error(`${route} run ${run}: ${new URL(resource).pathname} — ${reason}`);
+            }
+            if (result.pending) console.error(`${route} run ${run}: ${result.pending} unfinished request(s)`);
+            process.exitCode = 1;
+          }
         } catch (error) {
+          console.error(`${route} run ${run}: ${error.message}`);
           console.log(JSON.stringify({ ...sample, error: error.message }));
           process.exitCode = 1;
         }

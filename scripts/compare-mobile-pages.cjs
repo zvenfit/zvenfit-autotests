@@ -1,5 +1,6 @@
 // Inputs are cold navigation samples (.jsonl) or a saved median series (.json).
 const { readFileSync } = require('node:fs');
+const { compatibleProfiles } = require('./mobile-page-profile.cjs');
 
 const sampleKeys = ['bytes', 'requests', 'sameOrigin', 'ttfbMs', 'fcpMs', 'lcpMs', 'loadMs', 'cls'];
 const metricKeys = [...sampleKeys, 'imageBytes', 'styleScriptFontBytes'];
@@ -11,14 +12,27 @@ function groupMedian(samples, get) {
   return values[1];
 }
 
+function validByteBreakdown(row) {
+  const breakdown = row.bytesByType;
+  if (!breakdown || typeof breakdown !== 'object' || Array.isArray(breakdown)) return false;
+  const counts = Object.values(breakdown);
+  return Number.isSafeInteger(row.bytes) && row.bytes > 0 && counts.length > 0 &&
+    counts.every(n => Number.isSafeInteger(n) && n >= 0) &&
+    counts.reduce((total, n) => total + n, 0) === row.bytes;
+}
+
 function summarize(rows) {
   if (!rows.length) throw new Error('Empty sample series');
-  const { browser, origin } = rows[0];
+  const { browser, origin, profileDigest, frontendCommit } = rows[0];
   const groups = new Map();
   for (const row of rows) {
     const okStatus = row.status === 200 || (row.route === '/404.html' && row.status === 404);
+    if (!validByteBreakdown(row)) throw new Error('Invalid bytesByType for ' + row.route);
+    if (row.profileDigest !== profileDigest || row.frontendCommit !== frontendCommit) {
+      throw new Error('Mixed measurement profile or frontend commit for ' + row.route);
+    }
     if (row.browser !== browser || row.origin !== origin || row.error || row.pending !== 0 ||
-        row.failures?.length !== 0 || !row.bytesByType || !okStatus) {
+        row.failures?.length !== 0 || !okStatus) {
       throw new Error('Incomplete or mixed sample for ' + row.route);
     }
     if (!groups.has(row.route)) groups.set(row.route, []);
@@ -36,7 +50,7 @@ function summarize(rows) {
       (s.bytesByType.Stylesheet ?? 0) + (s.bytesByType.Script ?? 0) + (s.bytesByType.Font ?? 0));
     pages.push(page);
   }
-  return { schemaVersion: 1, origin, browser, runsPerPage: 3, pages };
+  return { schemaVersion: 1, origin, browser, profileDigest, frontendCommit, runsPerPage: 3, pages };
 }
 
 function readSeries(file) {
@@ -44,6 +58,15 @@ function readSeries(file) {
   const data = file.endsWith('.json') ? JSON.parse(text) : summarize(text.split('\n').map(line => JSON.parse(line)));
   if (data.schemaVersion !== 1 || data.runsPerPage !== 3 || !data.browser || !data.origin ||
       !Array.isArray(data.pages) || !data.pages.length) throw new Error('Invalid median series: ' + file);
+  if (data.profileDigest !== undefined && !/^[0-9a-f]{64}$/.test(data.profileDigest)) {
+    throw new Error('Invalid profileDigest in ' + file);
+  }
+  if (data.frontendCommit != null && !/^[0-9a-f]{40}$/.test(data.frontendCommit)) {
+    throw new Error('Invalid frontend commit in ' + file);
+  }
+  if (data.profileDigest && ['zvenfit.ru', 'www.zvenfit.ru'].includes(new URL(data.origin).hostname) && !data.frontendCommit) {
+    throw new Error('Missing production frontend commit in ' + file);
+  }
   const routes = new Set();
   for (const page of data.pages) {
     if (typeof page.route !== 'string' || !page.route.startsWith('/') || routes.has(page.route) ||
@@ -66,6 +89,9 @@ if (first === '--medians') {
   const after = second ? readSeries(second) : null;
   if (after && (before.browser !== after.browser || before.origin !== after.origin)) {
     throw new Error('The two series must use the same origin and browser version');
+  }
+  if (after && !compatibleProfiles(before.profileDigest, after.profileDigest)) {
+    throw new Error('Missing or incompatible measurement profiles');
   }
   const beforePages = new Map(before.pages.map(p => [p.route, p]));
   const afterPages = new Map((after?.pages ?? []).map(p => [p.route, p]));

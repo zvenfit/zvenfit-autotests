@@ -43,14 +43,19 @@ Pixel 7. Можно передать один или несколько путе
 В `ZVENFIT_FRONTEND_PATH` укажите каталог сборки фронтенда, содержащий `dist/`.
 Для локальной сборки используйте `PLAYWRIGHT_BASE_URL=http://localhost:4173`:
 этот origin разрешён для шрифтов в бакете ZvenFit.
+Замер production запускайте по согласованию с владельцем. В `BEFORE_SHA` и
+`AFTER_SHA` укажите полные SHA опубликованных версий. В `FRONTEND_BEFORE` и
+`FRONTEND_AFTER` укажите каталоги соответствующих локальных сборок.
 
 ```bash
 npm ci
 npx playwright install chromium
-PLAYWRIGHT_BASE_URL=https://zvenfit.ru node scripts/measure-mobile-pages.cjs > before.jsonl
+EXPECTED_DEPLOYED_SHA="${BEFORE_SHA:?}" PLAYWRIGHT_BASE_URL=https://zvenfit.ru \
+  ZVENFIT_FRONTEND_PATH="${FRONTEND_BEFORE:?}" node scripts/measure-mobile-pages.cjs > before.jsonl
 node scripts/compare-mobile-pages.cjs --medians before.jsonl > before.json
 # После выкладки повторите измерение с соответствующей версией sitemap.
-PLAYWRIGHT_BASE_URL=https://zvenfit.ru node scripts/measure-mobile-pages.cjs > after.jsonl
+EXPECTED_DEPLOYED_SHA="${AFTER_SHA:?}" PLAYWRIGHT_BASE_URL=https://zvenfit.ru \
+  ZVENFIT_FRONTEND_PATH="${FRONTEND_AFTER:?}" node scripts/measure-mobile-pages.cjs > after.jsonl
 node scripts/compare-mobile-pages.cjs before.json after.jsonl
 ```
 
@@ -58,7 +63,12 @@ node scripts/compare-mobile-pages.cjs before.json after.jsonl
 Она считает разницы до округления и показывает обе версии каждой страницы.
 Прочерк означает, что для этой стороны нет замера. Сохраните исходные прогоны
 вне репозитория автотестов. Неполную серию с ошибками измеритель завершает
-ненулевым кодом.
+ненулевым кодом. Для production он сверяет SHA каждого HTML-ответа и сохраняет
+его в серии. Редирект ресурса делает серию непригодной для сравнения. В журнале
+появятся страница, номер повтора и причина. Сравнение проверяет браузер, origin
+и отпечаток измерителя. Для проверенной базы v3.4.1 в плане фронтенда указан
+отпечаток исходной версии. Исторический JSONL без отпечатка можно пересчитать
+в медианы; для парного сравнения используйте базу с проверенным происхождением.
 
 ### Ручной замер production в CI
 

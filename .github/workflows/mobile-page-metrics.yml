@@ -43,14 +43,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Fetch previous medians
-        if: inputs.before != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "${BEFORE%/*}" --repo "$GITHUB_REPOSITORY" \
-            --name "mobile-medians-${BEFORE#*/}" --dir "$RUNNER_TEMP/before"
-
       - name: Checkout expected frontend
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -80,27 +72,11 @@ jobs:
         run: |
           node scripts/measure-mobile-pages.cjs > "$RUNNER_TEMP/samples.jsonl"
           node scripts/compare-mobile-pages.cjs --medians "$RUNNER_TEMP/samples.jsonl" |
-            jq --arg frontend "$EXPECTED_DEPLOYED_SHA" --arg tool "$GITHUB_SHA" \
-              --arg profile "$(sha256sum scripts/measure-mobile-pages.cjs package-lock.json | sha256sum | cut -d' ' -f1)" \
+            jq --arg tool "$GITHUB_SHA" \
               --slurpfile samples "$RUNNER_TEMP/samples.jsonl" \
-              '. + {frontendCommit: $frontend, measurementCommit: $tool, profileDigest: $profile,
+              '. + {measurementCommit: $tool,
                     firstSampleAt: $samples[0].at, lastSampleAt: $samples[-1].at}' \
               > "$RUNNER_TEMP/medians.json"
-
-      - name: Publish measurement summary
-        run: |
-          current="$RUNNER_TEMP/medians.json"
-          echo "Production commit: \`$EXPECTED_DEPLOYED_SHA\` · Series: \`$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "Measured pages: $(jq '.pages | length' "$current"). Exact medians are in the artifact." >> "$GITHUB_STEP_SUMMARY"
-          if [[ -n "$BEFORE" ]]; then
-            previous="$RUNNER_TEMP/before/medians.json"
-            jq -en --slurpfile a "$previous" --slurpfile b "$current" \
-              '$a[0].profileDigest == $b[0].profileDigest' > /dev/null || { echo "::error::Measurement profiles differ"; exit 1; }
-            echo "Baseline commit: \`$(jq -r .frontendCommit "$previous")\` · Series: \`$BEFORE\`" >> "$GITHUB_STEP_SUMMARY"
-            node scripts/compare-mobile-pages.cjs "$previous" "$current" >> "$GITHUB_STEP_SUMMARY"
-          else
-            node scripts/compare-mobile-pages.cjs "$current" >> "$GITHUB_STEP_SUMMARY"
-          fi
 
       - name: Save exact medians
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -109,3 +85,24 @@ jobs:
           path: ${{ runner.temp }}/medians.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Fetch previous medians
+        if: inputs.before != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${BEFORE%/*}" --repo "$GITHUB_REPOSITORY" \
+            --name "mobile-medians-${BEFORE#*/}" --dir "$RUNNER_TEMP/before"
+
+      - name: Publish measurement summary
+        run: |
+          current="$RUNNER_TEMP/medians.json"
+          echo "Production commit: \`$EXPECTED_DEPLOYED_SHA\` · Series: \`$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Measured pages: $(jq '.pages | length' "$current"). Exact medians are in the artifact." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$BEFORE" ]]; then
+            previous="$RUNNER_TEMP/before/medians.json"
+            echo "Baseline commit: \`$(jq -r .frontendCommit "$previous")\` · Series: \`$BEFORE\`" >> "$GITHUB_STEP_SUMMARY"
+            node scripts/compare-mobile-pages.cjs "$previous" "$current" >> "$GITHUB_STEP_SUMMARY"
+          else
+            node scripts/compare-mobile-pages.cjs "$current" >> "$GITHUB_STEP_SUMMARY"
+          fi
