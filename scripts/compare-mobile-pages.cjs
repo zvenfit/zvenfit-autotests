@@ -5,6 +5,13 @@ const { compatibleProfiles, isProductionOrigin } = require('./mobile-page-profil
 const sampleKeys = ['bytes', 'requests', 'sameOrigin', 'ttfbMs', 'fcpMs', 'lcpMs', 'loadMs', 'cls'];
 const metricKeys = [...sampleKeys, 'imageBytes', 'styleScriptFontBytes'];
 const finiteMetric = value => Number.isFinite(value) && value >= 0;
+// Network.ResourceType in the pinned Chromium protocol.
+const resourceTypes = new Set([
+  'Document', 'Stylesheet', 'Image', 'Media', 'Font', 'Script', 'TextTrack', 'XHR', 'Fetch',
+  'Prefetch', 'EventSource', 'WebSocket', 'Manifest', 'SignedExchange', 'Ping',
+  'CSPViolationReport', 'Preflight', 'FedCM', 'Other',
+]);
+const validBytes = value => Number.isSafeInteger(value) && value >= 0;
 
 function groupMedian(samples, get) {
   const values = samples.map(get).sort((a, b) => a - b);
@@ -15,9 +22,9 @@ function groupMedian(samples, get) {
 function validByteBreakdown(row) {
   const breakdown = row.bytesByType;
   if (!breakdown || typeof breakdown !== 'object' || Array.isArray(breakdown)) return false;
+  if (!Object.hasOwn(breakdown, 'Document') || !Object.keys(breakdown).every(type => resourceTypes.has(type))) return false;
   const counts = Object.values(breakdown);
-  return Number.isSafeInteger(row.bytes) && row.bytes > 0 && counts.length > 0 &&
-    counts.every(n => Number.isSafeInteger(n) && n >= 0) &&
+  return validBytes(row.bytes) && row.bytes > 0 && counts.every(validBytes) &&
     counts.reduce((total, n) => total + n, 0) === row.bytes;
 }
 
@@ -58,10 +65,10 @@ function readSeries(file) {
   const data = file.endsWith('.json') ? JSON.parse(text) : summarize(text.split('\n').map(line => JSON.parse(line)));
   if (data.schemaVersion !== 1 || data.runsPerPage !== 3 || !data.browser || !data.origin ||
       !Array.isArray(data.pages) || !data.pages.length) throw new Error('Invalid median series: ' + file);
-  if (data.profileDigest !== undefined && !/^[0-9a-f]{64}$/.test(data.profileDigest)) {
+  if (data.profileDigest !== undefined && (typeof data.profileDigest !== 'string' || !/^[0-9a-f]{64}$/.test(data.profileDigest))) {
     throw new Error('Invalid profileDigest in ' + file);
   }
-  if (data.frontendCommit != null && !/^[0-9a-f]{40}$/.test(data.frontendCommit)) {
+  if (data.frontendCommit != null && (typeof data.frontendCommit !== 'string' || !/^[0-9a-f]{40}$/.test(data.frontendCommit))) {
     throw new Error('Invalid frontend commit in ' + file);
   }
   if (data.profileDigest && isProductionOrigin(data.origin) && !data.frontendCommit) {
@@ -70,7 +77,8 @@ function readSeries(file) {
   const routes = new Set();
   for (const page of data.pages) {
     if (typeof page.route !== 'string' || !page.route.startsWith('/') || routes.has(page.route) ||
-        !metricKeys.every(key => finiteMetric(page[key])) || page.bytes <= 0) {
+        !metricKeys.every(key => finiteMetric(page[key])) || !validBytes(page.bytes) || page.bytes === 0 ||
+        ![page.imageBytes, page.styleScriptFontBytes].every(n => validBytes(n) && n <= page.bytes)) {
       throw new Error('Invalid or duplicate page in ' + file);
     }
     routes.add(page.route);

@@ -112,7 +112,7 @@ test('comparison validates raw bytes, profile and release identity', async t => 
   assert.equal(medians.frontendCommit, row.frontendCommit);
   assert.equal(medians.profileDigest, row.profileDigest);
   assert.equal(medians.pages[0].imageBytes, 10);
-  for (const bytesByType of [[], null, {}, { Image: 40 }, { Document: 44, Image: -2 }, { Document: '42' }]) {
+  for (const bytesByType of [[], null, {}, { Document: 40 }, { Image: 42 }, { Document: 1, Imag: 41 }, { Document: 44, Image: -2 }, { Document: '42' }]) {
     await assert.rejects(summarize({ bytesByType }), /Invalid bytesByType/);
   }
   await assert.rejects(summarize({ frontendCommit: 'd'.repeat(40) }), /Mixed measurement/);
@@ -125,6 +125,9 @@ test('comparison validates raw bytes, profile and release identity', async t => 
   await assert.rejects(pair({ profileDigest: 'b'.repeat(64) }), /incompatible measurement profiles/);
   await assert.rejects(pair({ profileDigest: undefined }), /incompatible measurement profiles/);
   await assert.rejects(pair({ frontendCommit: undefined }), /Missing production frontend commit/);
+  await assert.rejects(pair({ frontendCommit: [row.frontendCommit] }), /Invalid frontend commit/);
+  await assert.rejects(pair({ profileDigest: [row.profileDigest] }), /Invalid profileDigest/);
+  await assert.rejects(pair({ pages: [{ ...medians.pages[0], imageBytes: 43 }] }), /Invalid or duplicate page/);
   assert.match((await pair({ frontendCommit: 'd'.repeat(40) })).stdout, /0,00 \/ 0,0%/);
 });
 
