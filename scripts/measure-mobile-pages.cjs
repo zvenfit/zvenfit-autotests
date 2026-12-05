@@ -1,7 +1,7 @@
 // One JSON line per cold navigation. Run against the same origin and browser
 // version before and after a release. This is separate from the E2E suite.
 const { chromium, devices } = require('@playwright/test');
-const { readFileSync } = require('node:fs');
+const { readFileSync, readdirSync } = require('node:fs');
 const path = require('node:path');
 
 const origin = new URL(process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:43987').origin;
@@ -19,6 +19,14 @@ function routesToMeasure() {
     .map(match => match[1] || '/');
   if (!routes.includes('/')) throw new Error('Expected home page in the built sitemap');
   const all = [...new Set([...routes, '/404.html'])].sort();
+  const htmlRoutes = readdirSync(path.join(frontend, 'dist'), { recursive: true })
+    .filter(file => file.endsWith('.html'))
+    .map(file => '/' + file.split(path.sep).join('/').replace(/(^|\/)index\.html$/, '$1'));
+  const missing = htmlRoutes.filter(route => !all.includes(route));
+  const unbuilt = all.filter(route => !htmlRoutes.includes(route));
+  if (missing.length || unbuilt.length) {
+    throw new Error('Route coverage mismatch. Missing from measurement: ' + missing + '. Missing from build: ' + unbuilt);
+  }
   const selected = process.argv.slice(2);
   if (selected.some(route => !all.includes(route))) throw new Error('Unknown page');
   return selected.length ? selected : all;
@@ -111,6 +119,10 @@ async function measure(browser, route) {
     });
     if (!timings.fcpMs || !timings.lcpMs || !timings.loadMs || !totals.bytes) {
       throw new Error('Missing timing or transfer data for ' + route);
+    }
+    const expectedSha = process.env.EXPECTED_DEPLOYED_SHA;
+    if (expectedSha && await navigation.headerValue('x-amz-meta-deployed-sha') !== expectedSha) {
+      throw new Error('Unexpected deployed SHA for ' + route);
     }
     return { ...totals, ...timings, status: navigation.status(), failures, pending: pending.size };
   } finally {

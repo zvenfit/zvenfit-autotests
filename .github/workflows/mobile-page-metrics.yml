@@ -1,0 +1,111 @@
+name: Mobile page metrics
+
+on:
+  workflow_dispatch:
+    inputs:
+      frontend_sha:
+        description: 'Full frontend commit currently deployed to zvenfit.ru'
+        type: string
+        required: true
+      before:
+        description: 'Optional previous measurement (run ID/attempt) for a before-and-after report'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXPECTED_DEPLOYED_SHA: ${{ inputs.frontend_sha }}
+      BEFORE: ${{ inputs.before }}
+      PLAYWRIGHT_BASE_URL: https://zvenfit.ru
+      ZVENFIT_FRONTEND_PATH: ${{ github.workspace }}/frontend
+
+    steps:
+      - name: Validate requested release and optional baseline
+        run: |
+          [[ "$EXPECTED_DEPLOYED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Provide a full frontend SHA"; exit 1; }
+          [[ -z "$BEFORE" || "$BEFORE" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]] || { echo "::error::Use run ID/attempt for the baseline"; exit 1; }
+          deployed=$(curl --fail --silent --show-error --head --max-time 20 "$PLAYWRIGHT_BASE_URL/" |
+            tr -d '\r' | awk 'tolower($1) == "x-amz-meta-deployed-sha:" { print $2 }')
+          [[ "$deployed" == "$EXPECTED_DEPLOYED_SHA" ]] || { echo "::error::Frontend SHA differs from production"; exit 1; }
+
+      - name: Checkout measurement tools
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Fetch previous medians
+        if: inputs.before != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${BEFORE%/*}" --repo "$GITHUB_REPOSITORY" \
+            --name "mobile-medians-${BEFORE#*/}" --dir "$RUNNER_TEMP/before"
+
+      - name: Checkout expected frontend
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: zvenfit/zvenfit-frontend
+          ref: ${{ inputs.frontend_sha }}
+          path: frontend
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          check-latest: true
+
+      - name: Prepare the browser and the release page list
+        env:
+          LEAD_API_URL: https://example.invalid/lead
+          SCHEDULE_API_URL: https://example.invalid/schedule
+          TRAFFIC_API_URL: https://example.invalid/traffic
+          ASSET_VERSION: metrics
+        run: |
+          npm ci
+          npm ci --prefix frontend
+          NODE_ENV=production npm --prefix frontend run build
+          npx playwright install --with-deps chromium
+
+      - name: Measure every deployed page and save exact medians
+        run: |
+          node scripts/measure-mobile-pages.cjs > "$RUNNER_TEMP/samples.jsonl"
+          node scripts/compare-mobile-pages.cjs --medians "$RUNNER_TEMP/samples.jsonl" |
+            jq --arg frontend "$EXPECTED_DEPLOYED_SHA" --arg tool "$GITHUB_SHA" \
+              --arg profile "$(sha256sum scripts/measure-mobile-pages.cjs package-lock.json | sha256sum | cut -d' ' -f1)" \
+              --slurpfile samples "$RUNNER_TEMP/samples.jsonl" \
+              '. + {frontendCommit: $frontend, measurementCommit: $tool, profileDigest: $profile,
+                    firstSampleAt: $samples[0].at, lastSampleAt: $samples[-1].at}' \
+              > "$RUNNER_TEMP/medians.json"
+
+      - name: Publish measurement summary
+        run: |
+          current="$RUNNER_TEMP/medians.json"
+          echo "Production commit: \`$EXPECTED_DEPLOYED_SHA\` · Series: \`$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Measured pages: $(jq '.pages | length' "$current"). Exact medians are in the artifact." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$BEFORE" ]]; then
+            previous="$RUNNER_TEMP/before/medians.json"
+            jq -en --slurpfile a "$previous" --slurpfile b "$current" \
+              '$a[0].profileDigest == $b[0].profileDigest' > /dev/null || { echo "::error::Measurement profiles differ"; exit 1; }
+            echo "Baseline commit: \`$(jq -r .frontendCommit "$previous")\` · Series: \`$BEFORE\`" >> "$GITHUB_STEP_SUMMARY"
+            node scripts/compare-mobile-pages.cjs "$previous" "$current" >> "$GITHUB_STEP_SUMMARY"
+          else
+            node scripts/compare-mobile-pages.cjs "$current" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Save exact medians
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-medians-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/medians.json
+          if-no-files-found: error
+          retention-days: 30
