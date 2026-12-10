@@ -1,0 +1,68 @@
+name: Staging network probe
+
+on:
+  push:
+    branches: [test/staging-network-probes]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.runner }} probe ${{ matrix.sample }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest]
+        sample: [1, 2, 3]
+        include:
+          - runner: ubuntu-24.04
+            sample: 1
+    steps:
+      - name: Checkout the proxy revision used in the failed release
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: c938a244b5409abe22d61938fc1c0e3a9f381469
+          persist-credentials: false
+      - name: Use the same Node version as the staging E2E job
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.23.5'
+      - name: Compare new HTTPS connections on the same runner
+        shell: bash
+        run: |
+          host=staging.zvenfit.ru
+          dig +noall +answer "$host" A
+          dig +noall +answer "$host" AAAA
+          node --experimental-strip-types scripts/connect-retry-proxy.ts &
+          proxy_pid=$!
+          trap 'kill "$proxy_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if (echo >/dev/tcp/127.0.0.1/43989) 2>/dev/null; then
+              break
+            fi
+            sleep 0.1
+          done
+          probe() {
+            local label="$1" url="$2"
+            shift 2
+            curl --disable --silent --show-error --output /dev/null --max-time 22 "$@" \
+              --write-out "$label http=%{http_code} connect_status=%{http_connect} remote=%{remote_ip} tcp=%{time_connect}s tls=%{time_appconnect}s exit=%{exitcode}\n" \
+              "$url" || true
+          }
+          expected=0
+          for sample in {1..4}; do
+            printf 'Sample %s %s\n' "$sample" "$(date -u +%FT%TZ)"
+            probe direct-short "https://$host/" --noproxy '*' --connect-timeout 1
+            probe direct-long "https://$host/" --noproxy '*' --connect-timeout 8
+            probe storage-control https://storage.yandexcloud.net/ --noproxy '*' --connect-timeout 8
+            status=$(probe through-proxy "https://$host/" --noproxy '' --proxy http://127.0.0.1:43989 --connect-timeout 20)
+            printf '%s\n' "$status"
+            if [[ "$status" == 'through-proxy http=401 connect_status=200 '* ]]; then
+              expected=$((expected + 1))
+            fi
+          done
+          printf 'Expected 401 through CONNECT on %s/4 samples\n' "$expected"
+          test "$expected" -eq 4
