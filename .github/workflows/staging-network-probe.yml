@@ -16,10 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-latest]
-        sample: [1, 2, 3]
+        sample: [1, 2, 3, 4]
         include:
           - runner: ubuntu-24.04
             sample: 1
+          - runner: ubuntu-24.04
+            sample: 2
     steps:
       - name: Checkout the proxy revision used in the failed release
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -36,6 +38,8 @@ jobs:
           host=staging.zvenfit.ru
           dig +noall +answer "$host" A
           dig +noall +answer "$host" AAAA
+          address=$(dig +short "$host" A | awk '/^[0-9.]+$/ { print; exit }')
+          test -n "$address"
           node --experimental-strip-types scripts/connect-retry-proxy.ts &
           proxy_pid=$!
           trap 'kill "$proxy_pid" 2>/dev/null || true' EXIT
@@ -52,6 +56,18 @@ jobs:
               --write-out "$label http=%{http_code} connect_status=%{http_connect} remote=%{remote_ip} tcp=%{time_connect}s tls=%{time_appconnect}s exit=%{exitcode}\n" \
               "$url" || true
           }
+          # Count the TCP handshake packets on the VM. Print only counts, never packets.
+          packet_log=$(mktemp)
+          trap 'kill "$proxy_pid" 2>/dev/null || true; rm -f "$packet_log"' EXIT
+          sudo timeout 7 tcpdump -l -nn -i any \
+            "ip and host $address and tcp port 443 and tcp[tcpflags] & (tcp-syn|tcp-rst) != 0" \
+            >"$packet_log" 2>/dev/null &
+          packet_pid=$!
+          sleep 1
+          probe direct-ip "https://$host/" --noproxy '*' --resolve "$host:443:$address" --connect-timeout 4
+          wait "$packet_pid" || [[ $? -eq 124 ]]
+          awk '/Flags \[S\],/{syn++} /Flags \[S\.\],/{ack++} /Flags \[R/{rst++}
+            END {printf "TCP SYN=%d SYN_ACK=%d RST=%d\n", syn, ack, rst}' "$packet_log"
           expected=0
           for sample in {1..4}; do
             printf 'Sample %s %s\n' "$sample" "$(date -u +%FT%TZ)"
