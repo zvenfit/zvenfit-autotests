@@ -30,9 +30,10 @@ test('protected staging uses its selected counter only after consent', async ({ 
   await page.reload();
   await expect(panel).toBeVisible();
   expect(sdk.calls).toHaveLength(2);
-  await panel.getByRole('button', { name: 'Не согласен', exact: true }).click();
-  await page.reload();
+  await panel.getByRole('button', { name: 'Закрыть без согласия', exact: true }).click();
   await expect(panel).toBeHidden();
+  await page.reload();
+  await expect(panel).toBeVisible();
   expect(frames).toHaveLength(1);
   expect(sdk.calls).toHaveLength(2);
 });

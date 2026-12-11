@@ -12,7 +12,7 @@ const protocol = 'zvenfit:analytics:';
 const optional = /cookie-analytics-frame|googletagmanager|google-analytics|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|cdn\.jsdelivr\.net\/fontsource|traffic-config|traffic-beacon/;
 const region = (page: Page) => page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
 const agree = (page: Page) => page.getByRole('button', { name: 'Согласен', exact: true });
-const refuse = (page: Page) => page.getByRole('button', { name: 'Не согласен', exact: true });
+const refuse = (page: Page) => page.getByRole('button', { name: 'Закрыть без согласия', exact: true });
 const legacySettings = (page: Page) => page.getByRole('button', { name: 'Изменить выбор', exact: true, includeHidden: true });
 const policyLink = (page: Page) => page.getByRole('link', { name: 'Политика конфиденциальности', exact: true }).first();
 const inlinePolicy = (page: Page) => region(page).getByRole('link', { name: 'cookie и похожие технологии', exact: true });
@@ -115,7 +115,9 @@ test('decision_record_fail_closed', async ({ page, context }) => {
   await refuse(page).click();
   await expect(region(page)).toBeHidden();
   await page.reload();
-  await expect(region(page)).toBeHidden();
+  await expect(region(page)).toBeVisible();
+  await fixture(page, '/privacy/');
+  await expect(region(page)).toBeVisible();
 
   for (const kind of ['broken', 'wrongVersion', 'expired', 'extra']) {
     await page.evaluate(({ key, kind, version, durationMs }) => {
@@ -267,6 +269,7 @@ test('one_hit_no_preconsent_replay across form submission, choices and reload', 
   await expect.poll(() => hits.length).toBe(1);
   await page.reload();
   await expect.poll(() => hits.length).toBe(2);
+  await expect(region(page)).toBeHidden();
   expect(hits.map(request => request.postDataJSON().path)).toEqual(['/forma-dlya-zayavki/', '/forma-dlya-zayavki/']);
 });
 
@@ -424,7 +427,7 @@ test('withdrawal_races_and_tabs: an in-flight POST is the last request', async (
     release();
   }
   await fixture(page, '/privacy/');
-  await expect(region(page)).toBeHidden();
+  await expect(region(page)).toBeVisible();
   expect(requests.filter(isFrame).map(request => request.method())).toEqual(['GET', 'POST']);
 });
 
@@ -487,7 +490,7 @@ test('withdrawal_races_and_tabs: a queued saved-allow check cannot replace a new
   }
   await expect.poll(() => reader.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, key)).toBe('deny');
   await fixture(reader, '/privacy/');
-  await expect(region(reader)).toBeHidden();
+  await expect(region(reader)).toBeVisible();
   expect(hits).toHaveLength(1);
 });
 
@@ -523,7 +526,7 @@ test('withdrawal_races_and_tabs: reload recovers a pending deny before reading a
     await other.evaluate(() => window.dispatchEvent(new Event('cookie-test-release-lock')));
   }
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, key)).toBe('deny');
-  await expect(region(page)).toBeHidden();
+  await expect(region(page)).toBeVisible();
   expect(await page.evaluate(key => sessionStorage.getItem(key), key)).toBeNull();
   await expect(frame(page)).toHaveCount(0);
   expect(hits).toHaveLength(1);
@@ -642,11 +645,16 @@ for (const width of [320, 390, 1440]) {
   test(`main_paths_at_320_with_keyboard, ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     await fixture(page, '/forma-dlya-zayavki/');
-    const left = await agree(page).boundingBox();
-    const right = await refuse(page).boundingBox();
-    expect(left?.width).toBeCloseTo(right!.width, 0);
-    expect(right!.x + right!.width).toBeLessThanOrEqual(width);
+    const accept = (await agree(page).boundingBox())!;
+    const close = (await refuse(page).boundingBox())!;
     const panel = (await region(page).boundingBox())!;
+    expect(close.width).toBeGreaterThanOrEqual(44);
+    expect(close.height).toBeGreaterThanOrEqual(44);
+    expect(close.x + close.width).toBeLessThanOrEqual(panel.x + panel.width);
+    expect(close.x).toBeGreaterThan(panel.x + panel.width / 2);
+    expect(close.y + close.height).toBeLessThanOrEqual(accept.y);
+    expect(close.y - panel.y).toBeLessThanOrEqual(16);
+    await expect(region(page).getByRole('button')).toHaveCount(2);
     const header = (await page.locator('.menu3').boundingBox())!;
     expect(panel.y).toBeGreaterThanOrEqual(header.y + header.height);
     expect(panel.y + panel.height).toBeLessThanOrEqual(850);
@@ -656,9 +664,7 @@ for (const width of [320, 390, 1440]) {
     await page.getByLabel('Имя', { exact: true }).blur();
     await expect(region(page)).toHaveCSS('position', 'fixed');
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    if (width <= 390) {
-      expect((await agree(page).boundingBox())!.y).toBeLessThan((await refuse(page).boundingBox())!.y);
-    }
+    expect((await refuse(page).boundingBox())!.y).toBeLessThan((await agree(page).boundingBox())!.y);
     await expect(page.getByLabel('Имя', { exact: true })).toBeEditable();
     await expect(legacySettings(page)).toHaveCount(0);
     await expect(inlinePolicy(page)).toHaveAttribute('href', policyPath);
@@ -674,7 +680,8 @@ for (const width of [320, 390, 1440]) {
     await page.keyboard.press('Tab');
     await expect(agree(page)).toBeFocused();
     expect(await agree(page).evaluate(element => element.matches(':focus-visible'))).toBe(true);
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
     await expect(refuse(page)).toBeFocused();
     expect(await refuse(page).evaluate(element => element.matches(':focus-visible'))).toBe(true);
     await page.keyboard.press('Enter');
