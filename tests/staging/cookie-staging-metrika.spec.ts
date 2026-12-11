@@ -13,7 +13,7 @@ test('protected staging uses its selected counter only after consent', async ({ 
   page.on('request', request => {
     if (new URL(request.url()).pathname === framePath) frames.push(request.url());
   });
-  await page.goto('/');
+  await page.goto('/privacy/#cookies');
   const panel = page.getByRole('region', { name: 'Настройки cookie' });
   await expect(panel).toBeVisible();
   expect(JSON.parse((await panel.getAttribute('data-cookie-consent'))!).mode).toBe('metrika');
@@ -22,8 +22,8 @@ test('protected staging uses its selected counter only after consent', async ({ 
   await panel.getByRole('button', { name: 'Согласен', exact: true }).click();
   await expect.poll(() => sdk.calls.length).toBe(2);
   expect(sdk.calls[1].url()).toBe(`https://mc.yandex.ru/watch/${counterId}`);
-  expect(sdk.calls[1].postDataJSON()).toEqual({ url: baseURL + '/', referrer: '' });
-  await page.getByRole('link', { name: 'Настройки cookie', exact: true }).first().click();
+  expect(sdk.calls[1].postDataJSON()).toEqual({ url: baseURL + '/privacy/', referrer: '' });
+  await page.getByRole('button', { name: 'Изменить выбор', exact: true }).click();
   await panel.getByRole('button', { name: 'Не согласен', exact: true }).click();
   await page.reload();
   await expect(panel).toBeHidden();
