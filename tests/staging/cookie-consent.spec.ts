@@ -13,7 +13,7 @@ const optional = /cookie-analytics-frame|googletagmanager|google-analytics|top(?
 const region = (page: Page) => page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
 const agree = (page: Page) => page.getByRole('button', { name: 'Согласен', exact: true });
 const refuse = (page: Page) => page.getByRole('button', { name: 'Не согласен', exact: true });
-const settings = (page: Page) => page.getByRole('button', { name: 'Изменить выбор', exact: true });
+const legacySettings = (page: Page) => page.getByRole('button', { name: 'Изменить выбор', exact: true, includeHidden: true });
 const policyLink = (page: Page) => page.getByRole('link', { name: 'Политика конфиденциальности', exact: true }).first();
 const inlinePolicy = (page: Page) => region(page).getByRole('link', { name: 'cookie и похожие технологии', exact: true });
 const isFrame = (request: Request) => new URL(request.url()).pathname === framePath;
@@ -47,6 +47,13 @@ async function fixture(page: Page, path = '/') {
   const config = JSON.parse((await region(page).getAttribute('data-cookie-consent'))!);
   expect(config.mode).toBe('fixture');
   return config as { mode: string; version: string; durationMs: number; origin: string; attemptBase: number };
+}
+
+async function clearSiteStorage(page: Page) {
+  await page.evaluate(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
 }
 
 async function holdNextFrame(page: Page, pattern: string | RegExp = `**${framePath}`, fail = false) {
@@ -263,18 +270,24 @@ test('one_hit_no_preconsent_replay across form submission, choices and reload', 
   expect(hits.map(request => request.postDataJSON().path)).toEqual(['/forma-dlya-zayavki/', '/forma-dlya-zayavki/']);
 });
 
-test('withdrawal_races_and_tabs: deny and withdraw with the frame loading', async ({ page, context }) => {
+test('clearing browser storage resets a denial and stops a loading frame in another tab', async ({ page, context }) => {
   const hits = await interceptHit(context);
   await fixture(page, policyPath);
   await refuse(page).click();
-  await settings(page).click();
+  await expect(region(page)).toBeHidden();
+  await clearSiteStorage(page);
+  await page.reload();
+  await expect(agree(page)).toBeVisible();
+  const other = await context.newPage();
+  await fixture(other, policyPath);
+  await page.bringToFront();
   const held = await holdNextFrame(page);
   await agree(page).click();
   await held.ready;
   try {
-    await settings(page).click();
-    await refuse(page).click();
+    await clearSiteStorage(other);
     await expect(page.locator(`iframe[src="${framePath}"]`)).toHaveCount(0);
+    await expect(agree(page)).toBeVisible();
   } finally {
     held.release();
   }
@@ -284,9 +297,11 @@ test('withdrawal_races_and_tabs: deny and withdraw with the frame loading', asyn
 test('withdrawal_races_and_tabs: no cross-tab retroactive allow and withdrawal before hit', async ({ page, context }) => {
   const hits = await interceptHit(context);
   const other = await context.newPage();
+  const refusingTab = await context.newPage();
   await holdReady(page);
   await fixture(page, '/forma-dlya-zayavki/');
   await page.getByLabel('Имя', { exact: true }).fill('Синтетическая заявка');
+  await fixture(refusingTab, policyPath);
   await fixture(other, policyPath);
   await other.bringToFront();
   await agree(other).click();
@@ -310,8 +325,7 @@ test('withdrawal_races_and_tabs: no cross-tab retroactive allow and withdrawal b
   await expect(page.locator('html')).toHaveAttribute('data-ready-held', 'true');
   const loaded = page.frames().find(candidate => candidate.url().endsWith(framePath));
   expect(await loaded?.evaluate(() => document.referrer)).toBe('');
-  await settings(other).evaluate(button => (button as HTMLButtonElement).click());
-  await refuse(other).evaluate(button => (button as HTMLButtonElement).click());
+  await refuse(refusingTab).evaluate(button => (button as HTMLButtonElement).click());
   await expect(frame(page)).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event('cookie-test-release-ready')));
   await expect(page.getByLabel('Имя', { exact: true })).toHaveValue('Синтетическая заявка');
@@ -367,7 +381,6 @@ for (const phase of ['start', 'hit']) {
     await expect(page.frameLocator(`iframe[src="${framePath}"]`).locator('html'))
       .toHaveAttribute('data-command-held', 'true');
 
-    await settings(other).evaluate(button => (button as HTMLButtonElement).click());
     await refuse(other).evaluate(button => (button as HTMLButtonElement).click());
     await expect.poll(() => other.evaluate(async key => {
       const { held, pending } = await navigator.locks.query();
@@ -396,14 +409,16 @@ test('withdrawal_races_and_tabs: an in-flight POST is the last request', async (
     await held;
     await route.fulfill({ status: 204 }).catch(() => {});
   });
+  const refusingTab = await context.newPage();
+  await fixture(refusingTab, policyPath);
   await fixture(page, policyPath);
+  await page.bringToFront();
   try {
     const post = page.waitForRequest(request => isFrame(request) && request.method() === 'POST');
     await agree(page).click();
     await post;
     await expect(frame(page)).toHaveCount(1);
-    await settings(page).click();
-    await refuse(page).click();
+    await refuse(refusingTab).evaluate(button => (button as HTMLButtonElement).click());
     await expect(frame(page)).toHaveCount(0);
   } finally {
     release();
@@ -416,13 +431,17 @@ test('withdrawal_races_and_tabs: an in-flight POST is the last request', async (
 test('withdrawal_races_and_tabs: failed write and removal still stop another tab', async ({ page, context }) => {
   const hits = await interceptHit(context);
   const other = await context.newPage();
+  const refusingTab = await context.newPage();
+  await fixture(refusingTab, policyPath);
   await holdReady(other);
   await fixture(page, policyPath);
+  await page.bringToFront();
   await agree(page).click();
   await expect.poll(() => hits.length).toBe(1);
   await fixture(other);
+  await other.bringToFront();
   await expect(other.locator('html')).toHaveAttribute('data-ready-held', 'true');
-  await page.evaluate(key => {
+  await refusingTab.evaluate(key => {
     const { setItem, removeItem } = Storage.prototype;
     Storage.prototype.setItem = function(name, value) {
       if (this === localStorage && name === key) throw Error('blocked write');
@@ -433,8 +452,7 @@ test('withdrawal_races_and_tabs: failed write and removal still stop another tab
       removeItem.call(this, name);
     };
   }, key);
-  await settings(page).evaluate(button => (button as HTMLButtonElement).click());
-  await refuse(page).evaluate(button => (button as HTMLButtonElement).click());
+  await refuse(refusingTab).evaluate(button => (button as HTMLButtonElement).click());
   await expect(frame(other)).toHaveCount(0);
   await other.evaluate(() => window.dispatchEvent(new Event('cookie-test-release-ready')));
   await fixture(other, '/privacy/');
@@ -445,7 +463,9 @@ test('withdrawal_races_and_tabs: failed write and removal still stop another tab
 test('withdrawal_races_and_tabs: a queued saved-allow check cannot replace a newer deny', async ({ page, context }) => {
   const hits = await interceptHit(context);
   await fixture(page, policyPath);
-  await agree(page).click();
+  const acceptingTab = await context.newPage();
+  await fixture(acceptingTab);
+  await agree(acceptingTab).click();
   await expect.poll(() => hits.length).toBe(1);
   await page.evaluate(async key => {
     await new Promise<void>(locked => {
@@ -457,7 +477,6 @@ test('withdrawal_races_and_tabs: a queued saved-allow check cannot replace a new
   }, key);
   const reader = await context.newPage();
   try {
-    await settings(page).evaluate(button => (button as HTMLButtonElement).click());
     await refuse(page).evaluate(button => (button as HTMLButtonElement).click());
     await fixture(reader);
     await expect.poll(() => reader.evaluate(async key =>
@@ -480,10 +499,10 @@ test('withdrawal_races_and_tabs: reload recovers a pending deny before reading a
   const other = await context.newPage();
   await fixture(other);
   await fixture(page, policyPath);
-  await page.bringToFront();
-  await agree(page).click();
+  await other.bringToFront();
+  await agree(other).click();
   await expect.poll(() => hits.length).toBe(1);
-  await expect(frame(page)).toHaveCount(0);
+  await expect(frame(other)).toHaveCount(0);
 
   await other.evaluate(async key => {
     await new Promise<void>(locked => {
@@ -494,7 +513,6 @@ test('withdrawal_races_and_tabs: reload recovers a pending deny before reading a
     });
   }, key);
   try {
-    await settings(page).click();
     await refuse(page).click();
     await expect.poll(() => page.evaluate(async key =>
       (await navigator.locks.query()).pending?.some(lock => lock.name === key), key)).toBe(true);
@@ -510,7 +528,10 @@ test('withdrawal_races_and_tabs: reload recovers a pending deny before reading a
   await expect(frame(page)).toHaveCount(0);
   expect(hits).toHaveLength(1);
 
-  await settings(page).click();
+  await clearSiteStorage(page);
+  await page.reload();
+  await expect(agree(page)).toBeVisible();
+  expect(hits).toHaveLength(1);
   await agree(page).click();
   await expect.poll(() => hits.length).toBe(2);
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, key)).toBe('allow');
@@ -599,7 +620,7 @@ test.describe('no_optional_requests_without_js', () => {
     const requests = collectOptional(context);
     const { version, durationMs } = await fixture(page, '/forma-dlya-zayavki/');
     await expect(region(page)).toBeHidden();
-    await expect(settings(page)).toHaveCount(0);
+    await expect(legacySettings(page)).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Позвонить по телефону/ }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Открыть на Яндекс Картах' }).first()).toBeVisible();
     await page.evaluate(({ key, version, durationMs }) => {
@@ -612,7 +633,7 @@ test.describe('no_optional_requests_without_js', () => {
     await expect(policyLink(page)).toHaveAttribute('href', '/privacy/');
     await page.goto((await policyLink(page).getAttribute('href'))!);
     await expect(page.getByRole('heading', { name: 'О cookie и аналитике' })).toBeVisible();
-    await expect(settings(page)).toBeHidden();
+    await expect(legacySettings(page)).toHaveCount(0);
     expect(requests).toHaveLength(0);
   });
 });
@@ -639,39 +660,25 @@ for (const width of [320, 390, 1440]) {
       expect((await agree(page).boundingBox())!.y).toBeLessThan((await refuse(page).boundingBox())!.y);
     }
     await expect(page.getByLabel('Имя', { exact: true })).toBeEditable();
-    await expect(settings(page)).toHaveCount(0);
+    await expect(legacySettings(page)).toHaveCount(0);
     await expect(inlinePolicy(page)).toHaveAttribute('href', policyPath);
     await expect(region(page).getByRole('link')).toHaveCount(1);
     await inlinePolicy(page).click();
     await expect(page).toHaveURL(/\/privacy\/#cookies$/);
+    const notice = page.getByRole('region', { name: 'О cookie и аналитике' });
+    await expect(notice).toContainText('удалите данные этого сайта в настройках браузера');
+    await expect(notice.getByRole('link', { name: 'zvenfit-reception@yandex.ru' })).toHaveAttribute('href', 'mailto:zvenfit-reception@yandex.ru');
+    await expect(legacySettings(page)).toHaveCount(0);
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    for (let tab = 0; tab < 80; tab++) {
-      if (await settings(page).evaluate(button => button === document.activeElement)) break;
-      await page.keyboard.press('Tab');
-    }
-    await expect(settings(page)).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(region(page)).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(inlinePolicy(page)).toBeFocused();
+    await inlinePolicy(page).focus();
     await page.keyboard.press('Tab');
     await expect(agree(page)).toBeFocused();
     expect(await agree(page).evaluate(element => element.matches(':focus-visible'))).toBe(true);
-    await page.keyboard.press('Enter');
-    await expect(settings(page)).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(region(page)).toBeFocused();
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await expect(refuse(page)).toBeFocused();
     expect(await refuse(page).evaluate(element => element.matches(':focus-visible'))).toBe(true);
     await page.keyboard.press('Enter');
-    await expect(settings(page)).toBeFocused();
-
-    await settings(page).click();
-    await expect(page.locator('body')).not.toHaveCSS('padding-bottom', '0px');
-    await region(page).getByRole('button', { name: 'Закрыть' }).click();
+    await expect(region(page)).toBeHidden();
     await expect(page.locator('body')).toHaveCSS('padding-bottom', '0px');
   });
 }

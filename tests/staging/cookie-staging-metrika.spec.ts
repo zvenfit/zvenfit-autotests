@@ -23,7 +23,13 @@ test('protected staging uses its selected counter only after consent', async ({ 
   await expect.poll(() => sdk.calls.length).toBe(2);
   expect(sdk.calls[1].url()).toBe(`https://mc.yandex.ru/watch/${counterId}`);
   expect(sdk.calls[1].postDataJSON()).toEqual({ url: baseURL + '/privacy/', referrer: '' });
-  await page.getByRole('button', { name: 'Изменить выбор', exact: true }).click();
+  await page.evaluate(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+  await page.reload();
+  await expect(panel).toBeVisible();
+  expect(sdk.calls).toHaveLength(2);
   await panel.getByRole('button', { name: 'Не согласен', exact: true }).click();
   await page.reload();
   await expect(panel).toBeHidden();
