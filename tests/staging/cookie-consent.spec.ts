@@ -12,7 +12,7 @@ const protocol = 'zvenfit:analytics:';
 const optional = /cookie-analytics-frame|googletagmanager|google-analytics|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|cdn\.jsdelivr\.net\/fontsource|traffic-config|traffic-beacon/;
 const region = (page: Page) => page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
 const agree = (page: Page) => page.getByRole('button', { name: 'Согласен', exact: true });
-const refuse = (page: Page) => page.getByRole('button', { name: 'Закрыть без согласия', exact: true });
+const refuse = (page: Page) => page.getByRole('button', { name: 'Не согласен', exact: true });
 const legacySettings = (page: Page) => page.getByRole('button', { name: 'Изменить выбор', exact: true, includeHidden: true });
 const policyLink = (page: Page) => page.getByRole('link', { name: 'Политика конфиденциальности', exact: true }).first();
 const inlinePolicy = (page: Page) => region(page).getByRole('link', { name: 'cookie и похожие технологии', exact: true });
@@ -112,6 +112,10 @@ test('decision_record_fail_closed', async ({ page, context }) => {
   const { version, durationMs } = await fixture(page);
   await expect(region(page)).toBeVisible();
   await expect(region(page)).not.toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.getByRole('heading', { level: 1 }).click();
+  await expect(region(page)).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
   await refuse(page).click();
   await expect(region(page)).toBeHidden();
   await page.reload();
@@ -646,14 +650,13 @@ for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     await fixture(page, '/forma-dlya-zayavki/');
     const accept = (await agree(page).boundingBox())!;
-    const close = (await refuse(page).boundingBox())!;
+    const decline = (await refuse(page).boundingBox())!;
     const panel = (await region(page).boundingBox())!;
-    expect(close.width).toBeGreaterThanOrEqual(44);
-    expect(close.height).toBeGreaterThanOrEqual(44);
-    expect(close.x + close.width).toBeLessThanOrEqual(panel.x + panel.width);
-    expect(close.x).toBeGreaterThan(panel.x + panel.width / 2);
-    expect(close.y + close.height).toBeLessThanOrEqual(accept.y);
-    expect(close.y - panel.y).toBeLessThanOrEqual(16);
+    expect(accept.width).toBeCloseTo(decline.width, 0);
+    expect(accept.height).toBe(decline.height);
+    expect(decline.height).toBeGreaterThanOrEqual(44);
+    expect(decline.x + decline.width).toBeLessThanOrEqual(panel.x + panel.width);
+    expect(decline.y).toBe(accept.y);
     await expect(region(page).getByRole('button')).toHaveCount(2);
     const header = (await page.locator('.menu3').boundingBox())!;
     expect(panel.y).toBeGreaterThanOrEqual(header.y + header.height);
@@ -664,7 +667,9 @@ for (const width of [320, 390, 1440]) {
     await page.getByLabel('Имя', { exact: true }).blur();
     await expect(region(page)).toHaveCSS('position', 'fixed');
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    expect((await refuse(page).boundingBox())!.y).toBeLessThan((await agree(page).boundingBox())!.y);
+    if (width <= 390) {
+      expect((await agree(page).boundingBox())!.y).toBeLessThan((await refuse(page).boundingBox())!.y);
+    }
     await expect(page.getByLabel('Имя', { exact: true })).toBeEditable();
     await expect(legacySettings(page)).toHaveCount(0);
     await expect(inlinePolicy(page)).toHaveAttribute('href', policyPath);
@@ -680,8 +685,7 @@ for (const width of [320, 390, 1440]) {
     await page.keyboard.press('Tab');
     await expect(agree(page)).toBeFocused();
     expect(await agree(page).evaluate(element => element.matches(':focus-visible'))).toBe(true);
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
     await expect(refuse(page)).toBeFocused();
     expect(await refuse(page).evaluate(element => element.matches(':focus-visible'))).toBe(true);
     await page.keyboard.press('Enter');

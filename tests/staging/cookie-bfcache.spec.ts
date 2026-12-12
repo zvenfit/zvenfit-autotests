@@ -53,7 +53,7 @@ for (const withdraw of [false, true]) {
     const privacyId = await root.getAttribute('data-cookie-test-document');
 
     if (other) {
-      await other.getByRole('button', { name: 'Закрыть без согласия', exact: true }).evaluate(button => (button as HTMLButtonElement).click());
+      await other.getByRole('button', { name: 'Не согласен', exact: true }).evaluate(button => (button as HTMLButtonElement).click());
       await expect.poll(() => other.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, key)).toBe('deny');
     }
     await page.bringToFront();
