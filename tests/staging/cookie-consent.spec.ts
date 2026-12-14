@@ -12,7 +12,7 @@ const protocol = 'zvenfit:analytics:';
 const optional = /cookie-analytics-frame|googletagmanager|google-analytics|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|cdn\.jsdelivr\.net\/fontsource|traffic-config|traffic-beacon/;
 const region = (page: Page) => page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
 const agree = (page: Page) => page.getByRole('button', { name: 'Согласен', exact: true });
-const refuse = (page: Page) => page.getByRole('button', { name: 'Не согласен', exact: true });
+const refuse = (page: Page) => page.getByRole('button', { name: 'Не согласен', exact: true, includeHidden: true });
 const legacySettings = (page: Page) => page.getByRole('button', { name: 'Изменить выбор', exact: true, includeHidden: true });
 const policyLink = (page: Page) => page.getByRole('link', { name: 'Политика конфиденциальности', exact: true }).first();
 const inlinePolicy = (page: Page) => region(page).getByRole('link', { name: 'cookie и похожие технологии', exact: true });
@@ -132,6 +132,7 @@ test('decision_record_fail_closed', async ({ page, context }) => {
     }, { key, kind, version, durationMs });
     await page.reload();
     await expect(region(page)).toBeVisible();
+    await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
   }
   expect(requests).toHaveLength(0);
 });
@@ -146,13 +147,49 @@ test('decision_storage_failure_fail_closed when read is blocked', async ({ page,
     };
   }, key);
   await fixture(page, '/forma-dlya-zayavki/');
-  await expect(region(page).getByRole('status')).toContainText('Не удалось сохранить');
+  await expect(region(page).getByRole('status')).toContainText('Не удалось проверить');
   await agree(page).click();
   await expect(region(page).getByRole('status')).toContainText('Не удалось сохранить');
   await expect(page.getByLabel('Имя', { exact: true })).toBeEditable();
   await page.reload();
-  await expect(region(page).getByRole('status')).toContainText('Не удалось сохранить');
+  await expect(region(page).getByRole('status')).toContainText('Не удалось проверить');
+  await refuse(page).click();
+  await expect(region(page)).toBeHidden();
   expect(requests).toHaveLength(0);
+});
+
+test('refusal closes the banner without Web Locks', async ({ page, context }) => {
+  const requests = collectOptional(context);
+  await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined }));
+  await fixture(page);
+  await refuse(page).click();
+  await expect(region(page)).toBeHidden();
+  await page.reload();
+  await expect(region(page)).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+
+test('a read failure after saving allow prevents collection in the current document', async ({ page, context }) => {
+  const hits = await interceptHit(context);
+  await fixture(page);
+  await page.evaluate(key => {
+    const { getItem, setItem } = Storage.prototype;
+    let saved = false;
+    Storage.prototype.getItem = function (name) {
+      if (this === localStorage && name === key && saved) throw new Error('blocked check after commit');
+      return getItem.call(this, name);
+    };
+    Storage.prototype.setItem = function (name, value) {
+      setItem.call(this, name, value);
+      if (this === localStorage && name === key && JSON.parse(value)?.choice === 'allow') saved = true;
+    };
+  }, key);
+  await agree(page).click();
+  await expect(region(page).getByRole('status')).toContainText('Не удалось проверить');
+  expect(hits).toHaveLength(0);
+  await page.reload();
+  await expect(region(page)).toBeHidden();
+  await expect.poll(() => hits.length).toBe(1);
 });
 
 test('decision_storage_failure_fail_closed for saved allow and failed withdrawal', async ({ page, context }) => {
@@ -175,12 +212,13 @@ test('decision_storage_failure_fail_closed for saved allow and failed withdrawal
     };
   }, key);
   await page.reload();
-  await expect(region(page).getByRole('status')).toContainText('Не удалось сохранить');
+  await expect(region(page).getByRole('status')).toContainText('Не удалось проверить');
   await refuse(page).click();
+  await expect(region(page)).toBeHidden();
   await page.evaluate(key => navigator.locks.request(key, () => undefined), key);
   expect(await page.evaluate(key => sessionStorage.getItem(key), key)).toBe('pending-deny');
   await page.goto('/forma-dlya-zayavki/');
-  await expect(region(page).getByRole('status')).toContainText('Не удалось сохранить');
+  await expect(region(page)).toBeVisible();
   expect(requests).toHaveLength(0);
 });
 
@@ -211,10 +249,8 @@ test('decision_storage_failure_fail_closed in a fresh tab after read-back and ro
 
   const next = await context.newPage();
   await fixture(next, '/privacy/');
-  const storage = await next.evaluate(key => [localStorage.getItem(key), sessionStorage.getItem(key)], key);
-  expect(storage[0]).not.toBeNull();
-  expect(storage[1]).toBeNull();
   await expect(agree(next)).toBeVisible();
+  expect(await next.evaluate(key => [localStorage.getItem(key), sessionStorage.getItem(key)], key)).toEqual([null, null]);
   await expect(frame(next)).toHaveCount(0);
   expect(requests).toHaveLength(0);
 });
@@ -313,8 +349,10 @@ test('withdrawal_races_and_tabs: no cross-tab retroactive allow and withdrawal b
   await other.bringToFront();
   await agree(other).click();
   await expect.poll(() => hits.length).toBe(1);
-  await expect(region(page)).toBeVisible();
+  await expect(region(page)).toBeHidden();
   expect(hits).toHaveLength(1);
+  await clearSiteStorage(other);
+  await expect(agree(page)).toBeVisible();
 
   await page.evaluate(() => {
     localStorage.setItem('zvenfit_attribution', 'legacy');
@@ -353,8 +391,7 @@ test('withdrawal_races_and_tabs: a live ready rechecks the stored choice before 
   await expect(page.locator('html')).toHaveAttribute('data-ready-held', 'true');
   await expect(frame(page)).toHaveCount(1);
   await page.evaluate(key => {
-    const previous = JSON.parse(localStorage.getItem(key)!);
-    localStorage.setItem(key, JSON.stringify({ ...previous, choice: 'deny' }));
+    localStorage.removeItem(key);
     window.dispatchEvent(new Event('cookie-test-release-ready'));
   }, key);
   await expect(frame(page)).toHaveCount(0);
@@ -402,7 +439,7 @@ for (const phase of ['start', 'hit']) {
     await page.clock.runFor(5001);
     await expect(frame(page)).toHaveCount(0);
     await expect(region(other)).toBeHidden();
-    expect(await other.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, key)).toBe('deny');
+    await expect.poll(() => other.evaluate(key => localStorage.getItem(key), key)).toBeNull();
     expect(requests.filter(isFrame).map(request => request.method())).toEqual(['GET']);
   });
 }
@@ -463,7 +500,7 @@ test('withdrawal_races_and_tabs: failed write and removal still stop another tab
   await expect(frame(other)).toHaveCount(0);
   await other.evaluate(() => window.dispatchEvent(new Event('cookie-test-release-ready')));
   await fixture(other, '/privacy/');
-  await expect(region(other).getByRole('status')).toContainText('Не удалось сохранить');
+  await expect(region(other).getByRole('status')).toContainText('Не удалось проверить');
   expect(hits).toHaveLength(1);
 });
 
@@ -492,7 +529,7 @@ test('withdrawal_races_and_tabs: a queued saved-allow check cannot replace a new
   } finally {
     await page.evaluate(() => window.dispatchEvent(new Event('cookie-test-release-lock')));
   }
-  await expect.poll(() => reader.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, key)).toBe('deny');
+  await expect.poll(() => reader.evaluate(key => localStorage.getItem(key), key)).toBeNull();
   await fixture(reader, '/privacy/');
   await expect(region(reader)).toBeVisible();
   expect(hits).toHaveLength(1);
@@ -520,7 +557,7 @@ test('withdrawal_races_and_tabs: reload recovers a pending deny before reading a
     });
   }, key);
   try {
-    await refuse(page).click();
+    await refuse(page).evaluate(button => (button as HTMLButtonElement).click());
     await expect.poll(() => page.evaluate(async key =>
       (await navigator.locks.query()).pending?.some(lock => lock.name === key), key)).toBe(true);
     await page.reload({ waitUntil: 'load' });
@@ -529,7 +566,7 @@ test('withdrawal_races_and_tabs: reload recovers a pending deny before reading a
   } finally {
     await other.evaluate(() => window.dispatchEvent(new Event('cookie-test-release-lock')));
   }
-  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, key)).toBe('deny');
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
   await expect(region(page)).toBeVisible();
   expect(await page.evaluate(key => sessionStorage.getItem(key), key)).toBeNull();
   await expect(frame(page)).toHaveCount(0);
@@ -558,10 +595,11 @@ test('frame_ignores_unsigned_context_and_bad_messages', async ({ page, context }
     document.body.append(frame);
     await loaded;
     const payload = { path: '/', utm: {}, referrerOrigin: null };
+    const expiresAt = Date.now() + 1000;
     frame.contentWindow!.postMessage({ type: protocol + 'hit', attempt: attemptBase + 1 }, '*');
-    frame.contentWindow!.postMessage({ type: protocol + 'start', attempt: attemptBase + 1, page: { ...payload, path: '/arbitrary/' } }, '*');
-    frame.contentWindow!.postMessage({ type: protocol + 'start', attempt: attemptBase + 1, page: { ...payload, extra: true } }, '*');
-    frame.contentWindow!.postMessage({ type: protocol + 'start', attempt: attemptBase + 1, page: payload }, '*');
+    frame.contentWindow!.postMessage({ type: protocol + 'start', attempt: attemptBase + 1, expiresAt, page: { ...payload, path: '/arbitrary/' } }, '*');
+    frame.contentWindow!.postMessage({ type: protocol + 'start', attempt: attemptBase + 1, expiresAt, page: { ...payload, extra: true } }, '*');
+    frame.contentWindow!.postMessage({ type: protocol + 'start', attempt: attemptBase + 1, expiresAt, page: payload }, '*');
     frame.contentWindow!.postMessage({ type: protocol + 'hit', attempt: attemptBase + 2 }, '*');
     frame.contentWindow!.postMessage({ type: protocol + 'hit', attempt: attemptBase + 1 }, '*');
     frame.contentWindow!.postMessage({ type: protocol + 'hit', attempt: attemptBase + 1 }, '*');
@@ -678,6 +716,9 @@ for (const width of [320, 390, 1440]) {
     await expect(page).toHaveURL(/\/privacy\/#cookies$/);
     const notice = page.getByRole('region', { name: 'О cookie и аналитике' });
     await expect(notice).toContainText('удалите данные этого сайта в настройках браузера');
+    await expect.poll(async () => (await notice.boundingBox())!.y).toBeGreaterThanOrEqual(
+      (await page.locator('.menu3').boundingBox())!.height,
+    );
     await expect(notice.getByRole('link', { name: 'zvenfit-reception@yandex.ru' })).toHaveAttribute('href', 'mailto:zvenfit-reception@yandex.ru');
     await expect(legacySettings(page)).toHaveCount(0);
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
@@ -720,9 +761,42 @@ test('main_paths_at_320_with_keyboard: open mobile menu and schedule remain unob
   await expect(page.getByText('Пилатес на реформере', { exact: true }).first()).toBeVisible();
   const header = (await page.locator('.menu3').boundingBox())!;
   expect((await region(page).boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [320, 390, 480, 640, 768, 1440]) {
     await page.setViewportSize({ width, height: 850 });
     await expect(page.getByRole('link', { name: 'Настройки cookie', exact: true, includeHidden: true })).toHaveCount(0);
-    await expect(policyLink(page)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Политика конфиденциальности', exact: true })).toHaveCount(1);
   }
+});
+
+test('Back fallback discards query and fragment when a schedule page is the first entry', async ({ page, context, baseURL }) => {
+  const hits = await interceptHit(context);
+  const entry = new URL('/raspisanie/?utm_source=fixture#test', baseURL!).href;
+  await Promise.all([page.waitForURL(entry), page.evaluate(url => location.replace(url), entry)]);
+  expect(await page.evaluate(() => history.length)).toBe(1);
+  await page.getByRole('link', { name: /вернуться назад/i }).click();
+  await expect(page).toHaveURL(new URL('/', baseURL!).href);
+  expect(hits).toHaveLength(0);
+});
+
+test('hiding the tab before the frame starts allows a single retry on return', async ({ page, context }) => {
+  const hits = await interceptHit(context);
+  const setVisibility = (state: DocumentVisibilityState) => page.evaluate(visibilityState => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: visibilityState });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await fixture(page);
+  const held = await holdNextFrame(page);
+  await agree(page).click();
+  await held.ready;
+  await setVisibility('hidden');
+  await expect(frame(page)).toHaveCount(0);
+  expect(hits).toHaveLength(0);
+  held.release();
+  await setVisibility('visible');
+  await expect.poll(() => hits.length).toBe(1);
+  await expect(frame(page)).toHaveCount(0);
+  await setVisibility('hidden');
+  await setVisibility('visible');
+  await expect(frame(page)).toHaveCount(0);
+  expect(hits).toHaveLength(1);
 });

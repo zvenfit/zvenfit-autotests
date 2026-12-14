@@ -53,8 +53,8 @@ for (const withdraw of [false, true]) {
     const privacyId = await root.getAttribute('data-cookie-test-document');
 
     if (other) {
-      await other.getByRole('button', { name: 'Не согласен', exact: true }).evaluate(button => (button as HTMLButtonElement).click());
-      await expect.poll(() => other.evaluate(key => JSON.parse(localStorage.getItem(key)!).choice, key)).toBe('deny');
+      await other.getByRole('button', { name: 'Не согласен', exact: true, includeHidden: true }).evaluate(button => (button as HTMLButtonElement).click());
+      await expect.poll(() => other.evaluate(key => localStorage.getItem(key), key)).toBeNull();
     }
     await page.bringToFront();
     await page.goBack({ waitUntil: 'commit' });
@@ -87,3 +87,30 @@ for (const withdraw of [false, true]) {
     expect(hits).toHaveLength(2);
   });
 }
+
+test('Back from the policy restores the form and hides the prompt after consent', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    window.addEventListener('pageshow', event => {
+      document.documentElement.dataset.cookieTestPersisted = String(event.persisted);
+    });
+  });
+  const hits: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === framePath && request.method() === 'POST') hits.push(request.url());
+  });
+  await page.goto('/forma-dlya-zayavki/');
+  const name = page.getByLabel('Имя', { exact: true });
+  await name.fill('Тестовое имя');
+  const prompt = page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
+  await prompt.getByRole('link', { name: 'cookie и похожие технологии' }).click();
+  await expect(page).toHaveURL(/\/privacy\/#cookies$/);
+  await page.getByRole('button', { name: 'Согласен', exact: true }).click();
+  await expect.poll(() => hits.length).toBe(1);
+  await expect(page.locator(`iframe[src="${framePath}"]`)).toHaveCount(0);
+  await page.goBack({ waitUntil: 'commit' });
+  await expect(page.locator('html')).toHaveAttribute('data-cookie-test-persisted', 'true');
+  await expect(name).toHaveValue('Тестовое имя');
+  await expect(prompt).toBeHidden();
+  expect(hits).toHaveLength(1);
+});
