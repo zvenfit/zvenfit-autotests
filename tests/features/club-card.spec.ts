@@ -124,20 +124,12 @@ test.describe('Клубная карта', () => {
       await page.getByRole('link', { name: 'контакты', exact: true }).click();
 
       await expect(page).toHaveURL(/#contacts$/);
-      await expect
-        .poll(() =>
-          page.locator('#contacts').evaluate(element => {
-            const root = document.scrollingElement!;
-            const top = element.getBoundingClientRect().top;
-            // The static map link leaves less content beneath this anchor.
-            const remainingScroll = root.scrollHeight - root.clientHeight - window.scrollY;
-            return Math.abs(top - Math.max(104, top - remainingScroll));
-          }),
-        )
-        .toBeLessThanOrEqual(1);
-
+      await expect(page.getByRole('navigation', { name: 'Мобильная навигация' })).toBeHidden();
       const visibleFooter = width < 480 ? page.locator('.section-3') : page.locator('.section-4');
-      await expect(visibleFooter).toBeInViewport();
+      await expect(visibleFooter.getByRole('heading', { name: 'Звенигород, Чехова 13А' })).toBeInViewport({ ratio: 1 });
+      const phone = visibleFooter.getByRole('link', { name: /Позвонить по телефону/ });
+      await expect(phone).toBeInViewport({ ratio: 1 });
+      await phone.click({ trial: true });
     }
   });
 
