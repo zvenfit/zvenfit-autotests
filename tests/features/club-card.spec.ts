@@ -126,14 +126,18 @@ test.describe('Клубная карта', () => {
       await expect(page).toHaveURL(/#contacts$/);
       await expect
         .poll(() =>
-          page.locator('#contacts').evaluate(element =>
-            Math.round(element.getBoundingClientRect().top),
-          ),
+          page.locator('#contacts').evaluate(element => {
+            const root = document.scrollingElement!;
+            const top = element.getBoundingClientRect().top;
+            // The static map link leaves less content beneath this anchor.
+            const remainingScroll = root.scrollHeight - root.clientHeight - window.scrollY;
+            return Math.abs(top - Math.max(104, top - remainingScroll));
+          }),
         )
-        .toBe(104);
+        .toBeLessThanOrEqual(1);
 
       const visibleFooter = width < 480 ? page.locator('.section-3') : page.locator('.section-4');
-      await expect(visibleFooter).toBeVisible();
+      await expect(visibleFooter).toBeInViewport();
     }
   });
 
