@@ -5,6 +5,8 @@ export class ApplicationPage {
   readonly phone: Locator;
   readonly contactMethod: Locator;
   readonly telegramUsername: Locator;
+  readonly personalDataConsent: Locator;
+  readonly advertisingConsent: Locator;
   readonly submit: Locator;
   readonly submitting: Locator;
   readonly success: Locator;
@@ -15,6 +17,8 @@ export class ApplicationPage {
     this.phone = page.getByLabel('Номер');
     this.contactMethod = page.getByLabel('Как с вами связаться?');
     this.telegramUsername = page.getByLabel('Ваш username в Telegram');
+    this.personalDataConsent = page.getByRole('checkbox', { name: /согласие на обработку персональных данных/ });
+    this.advertisingConsent = page.getByRole('checkbox', { name: /рекламные рассылки/ });
     this.submit = page.getByRole('button', { name: 'Отправить' });
     this.submitting = page.getByRole('button', { name: 'Отправляем...' });
     this.success = page.locator('#tg-send .success-message');

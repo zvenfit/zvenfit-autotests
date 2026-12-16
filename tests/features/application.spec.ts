@@ -39,6 +39,41 @@ test.describe('Форма заявки с полностью локальным 
     await expect(application.telegramUsername).not.toHaveAttribute('required', '');
   });
 
+  test('требует отдельное согласие на обработку данных и допускает заявку без рекламы', async ({ page }) => {
+    let apiCalls = 0;
+    await page.route('https://api.local.test/lead', route => {
+      apiCalls += 1;
+      return fulfillJson(route, 200, { ok: true });
+    });
+
+    const application = new ApplicationPage(page);
+    await application.open();
+    await expect(application.personalDataConsent).not.toBeChecked();
+    await expect(application.advertisingConsent).not.toBeChecked();
+
+    const [consent] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('link', { name: 'обработку персональных данных', exact: true }).click(),
+    ]);
+    await expect(consent.getByRole('heading', { name: 'Согласие на обработку персональных данных заявки' })).toBeVisible();
+    await consent.close();
+    await expect(application.personalDataConsent).not.toBeChecked();
+
+    await application.fill();
+    await application.advertisingConsent.check();
+    await application.submit.click();
+    await expect(application.personalDataConsent).toBeFocused();
+    expect(apiCalls).toBe(0);
+
+    await application.advertisingConsent.uncheck();
+    await application.personalDataConsent.check();
+    await application.submit.click();
+    await expect(application.success).toBeVisible();
+    expect(apiCalls).toBe(1);
+    await expect(application.personalDataConsent).not.toBeChecked();
+    await expect(application.advertisingConsent).not.toBeChecked();
+  });
+
   test('успешно отправляет только ожидаемый payload в mock', async ({ page }) => {
     let payload: LeadPayload | undefined;
     await page.route('https://api.local.test/lead', async route => {
@@ -49,17 +84,19 @@ test.describe('Форма заявки с полностью локальным 
     const application = new ApplicationPage(page);
     await application.open();
     await application.fill({ contactMethod: 'Telegram', telegramUsername: '@local_test' });
+    await application.personalDataConsent.check();
+    await application.advertisingConsent.check();
     await application.submit.click();
 
     await expect(application.success).toContainText('Спасибо! Ваша заявка получена!');
-    expect(payload).toMatchObject({
+    expect(payload).toEqual({
+      submission_id: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       name: 'Тестовый посетитель',
       phone: '+7 (999) 000-00-00',
       service: 'Telegram',
       telegram_username: '@local_test',
       company_website: '',
     });
-    expect(payload?.submission_id).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
   test('передаёт актуальную UTM-атрибуцию', async ({ page }) => {
@@ -72,6 +109,7 @@ test.describe('Форма заявки с полностью локальным 
     const application = new ApplicationPage(page);
     await application.open('?utm_source=e2e&utm_medium=local&utm_campaign=current-site&gclid=test-click');
     await application.fill();
+    await application.personalDataConsent.check();
     await application.submit.click();
 
     await expect(application.success).toBeVisible();
@@ -94,6 +132,7 @@ test.describe('Форма заявки с полностью локальным 
     const application = new ApplicationPage(page);
     await application.open();
     await application.fill({ name: 'Повторяемая заявка' });
+    await application.personalDataConsent.check();
     await application.submit.click();
     await expect(application.error).toContainText('Не удалось отправить заявку');
     await expect(application.name).toHaveValue('Повторяемая заявка');
@@ -122,6 +161,7 @@ test.describe('Форма заявки с полностью локальным 
     // without it every assertion below passes even on the broken form.
     await application.waitForWebflowRuntime();
     await application.fill();
+    await application.personalDataConsent.check();
     await application.submit.click();
 
     await expect(application.submitting).toBeVisible();
@@ -145,6 +185,7 @@ test.describe('Форма заявки с полностью локальным 
     const application = new ApplicationPage(page);
     await application.open();
     await application.fill();
+    await application.personalDataConsent.check();
     await application.submit.click();
 
     await expect(application.error).toContainText('Слишком много попыток');
