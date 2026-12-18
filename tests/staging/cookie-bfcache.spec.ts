@@ -32,8 +32,12 @@ for (const withdraw of [false, true]) {
       });
     }, key);
     const hits: string[] = [];
+    const views: string[] = [];
     page.on('request', request => {
-      if (new URL(request.url()).pathname === framePath && request.method() === 'POST') hits.push(request.url());
+      if (request.method() !== 'POST') return;
+      const path = new URL(request.url()).pathname;
+      if (path === framePath) hits.push(request.url());
+      if (path === '/api/traffic') views.push(new URL(request.postDataJSON().url).pathname);
     });
     const other = withdraw ? await context.newPage() : null;
     await other?.goto('/');
@@ -69,6 +73,7 @@ for (const withdraw of [false, true]) {
     }).toBeGreaterThan(readsAtRestore);
     await expect(frame).toHaveCount(0);
     expect(hits).toHaveLength(2);
+    expect(views).toEqual(['/', '/privacy/']);
 
     if (withdraw) {
       await page.reload();
@@ -85,6 +90,7 @@ for (const withdraw of [false, true]) {
       await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), key)).toBe('deny');
     }
     expect(hits).toHaveLength(2);
+    expect(views).toEqual(withdraw ? ['/', '/privacy/', '/'] : ['/', '/privacy/']);
   });
 }
 

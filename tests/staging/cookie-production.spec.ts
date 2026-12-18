@@ -13,6 +13,7 @@ async function serveBuilds(context: BrowserContext, origin: string, initial: str
   let current = initial;
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
+    if (route.request().method() === 'POST' && url.href === staging + '/api/traffic') return route.fulfill({ status: 204 });
     if (url.origin !== origin) return route.abort();
     if (route.request().method() === 'POST' && url.pathname === framePath) return route.fulfill({ status: 204 });
     const root = process.env[current];
@@ -32,10 +33,21 @@ test('production_activation_defaults_off on the canonical origin, including roll
   });
   const region = page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
   const settings = page.getByRole('button', { name: 'Изменить выбор', exact: true });
-  const inactive = page.getByText('Аналитика посещений на сайте отключена.', { exact: true });
+  const inactive = page.getByText('Яндекс Метрика на сайте отключена.', { exact: true });
+  const views: string[] = [];
+  await context.route('https://example.invalid/traffic', route => {
+    views.push(route.request().postDataJSON().url);
+    return route.fulfill({ status: 204 });
+  });
   const agree = region.getByRole('button', { name: 'Согласен', exact: true });
 
+  await context.addCookies(['107738850', '111578297'].map(id => ({
+    name: '_ym_visorc_' + id, value: 'legacy', url: production + '/',
+  })));
   await page.goto(production + policyPath);
+  await expect.poll(() => views.length).toBe(1);
+  await expect(page.getByText(/Технический счётчик работает без собственных cookie/)).toBeVisible();
+  expect((await context.cookies(production)).filter(cookie => cookie.name.startsWith('_ym_visorc_'))).toEqual([]);
   await expect(inactive).toBeVisible();
   await expect(settings).toHaveCount(0);
   await expect(agree).toHaveCount(0);
@@ -58,6 +70,7 @@ test('production_activation_defaults_off on the canonical origin, including roll
   await expect(settings).toHaveCount(0);
   await expect(agree).toHaveCount(0);
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(saved);
+  await expect.poll(() => views).toEqual(Array(3).fill(production + policyPath));
   expect(frames).toHaveLength(1);
   expect(sdk.calls).toHaveLength(2);
 });

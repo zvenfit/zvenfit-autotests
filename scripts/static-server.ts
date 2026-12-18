@@ -56,7 +56,14 @@ function resolveRequestPath(rawUrl: string): string | null {
 }
 
 const server = createServer((request, response) => {
-  if (bfcache && request.method === 'POST' && request.url === '/js/cookie-analytics-frame.html') {
+  // Routing requests through Playwright would disable Chromium's back/forward cache.
+  if (bfcache && request.method === 'GET' && request.url === '/js/traffic-config.js') {
+    response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': cacheControl });
+    response.end("window.ZVENFIT_TRAFFIC_API = '/api/traffic';");
+    return;
+  }
+  if (bfcache && request.method === 'POST' &&
+      (request.url === '/js/cookie-analytics-frame.html' || request.url === '/api/traffic')) {
     request.resume();
     response.writeHead(204).end();
     return;

@@ -9,7 +9,7 @@ const key = 'zvenfit_cookie_consent';
 const policyPath = '/privacy/#cookies';
 const framePath = '/js/cookie-analytics-frame.html';
 const protocol = 'zvenfit:analytics:';
-const optional = /cookie-analytics-frame|googletagmanager|google-analytics|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|cdn\.jsdelivr\.net\/fontsource|traffic-config|traffic-beacon/;
+const optional = /cookie-analytics-frame|googletagmanager|google-analytics|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|cdn\.jsdelivr\.net\/fontsource/;
 const region = (page: Page) => page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
 const agree = (page: Page) => page.getByRole('button', { name: 'Согласен', exact: true });
 const refuse = (page: Page) => page.getByRole('button', { name: 'Не согласен', exact: true, includeHidden: true });
@@ -20,6 +20,19 @@ const isFrame = (request: Request) => new URL(request.url()).pathname === frameP
 const frame = (page: Page) => page.locator(`iframe[src="${framePath}"]`);
 const frameRuntime = /\/_astro\/cookie-analytics-frame\.[^/]+\.js$/;
 const webflowAssets = /^https:\/\/storage\.yandexcloud\.net\/zvenfit\/v2\/(?:css\/(?:normalize|webflow)\.min\.css|js\/(?:jquery-3\.5\.1\.min|webflow)\.js)(?:\?.*)?$/;
+
+function trafficEndpoint(baseURL: string) {
+  return new URL(baseURL).hostname === '127.0.0.1' ? 'http://localhost:3000/traffic' : new URL('/api/traffic', baseURL).href;
+}
+
+function collectTraffic(context: BrowserContext, baseURL: string) {
+  const endpoint = trafficEndpoint(baseURL);
+  const views: Request[] = [];
+  context.on('request', request => {
+    if (request.url() === endpoint) views.push(request);
+  });
+  return views;
+}
 
 function collectOptional(context: BrowserContext) {
   const requests: Request[] = [];
@@ -80,6 +93,8 @@ test.beforeEach(async ({ context, baseURL }) => {
     const request = route.request();
     return allowed(request.url(), request.resourceType()) ? route.fallback() : route.abort();
   });
+  // The real script includes the full URL. Never send synthetic query strings to the staging logs.
+  await context.route(trafficEndpoint(baseURL!), route => route.fulfill({ status: 204 }));
   if (new URL(baseURL!).hostname === '127.0.0.1') {
     const assets = process.env.ZVENFIT_COOKIE_WEBFLOW_ASSETS;
     if (!assets) throw new Error('ZVENFIT_COOKIE_WEBFLOW_ASSETS must point to the local Webflow CDN files');
@@ -106,6 +121,46 @@ async function holdReady(page: Page) {
     window.addEventListener('message', capture, true);
   }, protocol + 'ready');
 }
+
+test('one technical page view per document, independent of the consent decision', async ({ page, context, baseURL }) => {
+  const views = collectTraffic(context, baseURL!);
+  const optionalRequests = collectOptional(context);
+  const hits = await interceptHit(context);
+  await fixture(page);
+  await expect.poll(() => views.length).toBe(1);
+  await refuse(page).click();
+  await expect(region(page)).toBeHidden();
+  expect(views).toHaveLength(1);
+
+  await fixture(page, '/privacy/');
+  await expect.poll(() => views.length).toBe(2);
+  expect(optionalRequests).toHaveLength(0);
+  await agree(page).click();
+  await expect.poll(() => hits.length).toBe(1);
+  await expect(frame(page)).toHaveCount(0);
+  expect(views).toHaveLength(2);
+
+  await page.reload();
+  await expect.poll(() => hits.length).toBe(2);
+  await expect(frame(page)).toHaveCount(0);
+  await expect.poll(() => views.length).toBe(3);
+  const payloads = views.map(view => view.postDataJSON());
+  expect(views.map(view => view.method())).toEqual(['POST', 'POST', 'POST']);
+  expect(payloads.map(view => view.url)).toEqual(['/', '/privacy/', '/privacy/'].map(path => new URL(path, baseURL).href));
+  for (const view of payloads) {
+    expect(view).toEqual({
+      page_view_id: expect.stringMatching(/.+/), url: expect.any(String), referrer: expect.any(String), webdriver: true,
+    });
+  }
+  expect(new Set(payloads.map(view => view.page_view_id)).size).toBe(3);
+});
+
+test('404 has no technical page view', async ({ page, context, baseURL }) => {
+  const views = collectTraffic(context, baseURL!);
+  await page.goto('/404.html');
+  await expect(page).toHaveTitle(/Страница не найдена/);
+  expect(views).toHaveLength(0);
+});
 
 test('decision_record_fail_closed', async ({ page, context }) => {
   const requests = collectOptional(context);
@@ -661,7 +716,8 @@ test('analytics_timeout_leaves_site_working with form and schedule', async ({ pa
 
 test.describe('no_optional_requests_without_js', () => {
   test.use({ javaScriptEnabled: false });
-  test('static fallback after a saved allow and on a clean document', async ({ page, context }) => {
+  test('static fallback after a saved allow and on a clean document', async ({ page, context, baseURL }) => {
+    const views = collectTraffic(context, baseURL!);
     const requests = collectOptional(context);
     const { version, durationMs } = await fixture(page, '/forma-dlya-zayavki/');
     await expect(region(page)).toBeHidden();
@@ -680,6 +736,7 @@ test.describe('no_optional_requests_without_js', () => {
     await expect(page.getByRole('heading', { name: 'О cookie и аналитике' })).toBeVisible();
     await expect(legacySettings(page)).toHaveCount(0);
     expect(requests).toHaveLength(0);
+    expect(views).toHaveLength(0);
   });
 });
 

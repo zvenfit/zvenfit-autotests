@@ -38,7 +38,7 @@ jobs:
           ref: ${{
             github.event.pull_request.number == 2 && 'ea6d795f6797609bf2069e3a610617faef704e9b' ||
             github.event.pull_request.number == 3 && '59f4b56d353c6071c89b154e0f2a7ccadb62529c' ||
-            (github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository) && '7c1cab023c69d3fbe4063c3d42e4be0036cbaaaf' ||
+            (github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository) && 'b2ed25b9832343387930dc51549cd40f94154591' ||
             'main' }}
           path: zvenfit-frontend
           persist-credentials: false

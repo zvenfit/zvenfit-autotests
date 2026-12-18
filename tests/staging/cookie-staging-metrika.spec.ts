@@ -9,6 +9,7 @@ test('protected staging uses its selected counter only after consent', async ({ 
   }
   const frames: string[] = [];
   await context.route('**/*', route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+  await context.route(baseURL + '/api/traffic', route => route.fulfill({ status: 204 }));
   const sdk = await interceptMetrika(context);
   page.on('request', request => {
     if (new URL(request.url()).pathname === framePath) frames.push(request.url());
