@@ -9,10 +9,16 @@ const frontendRoot = process.env.ZVENFIT_FRONTEND_PATH
   ? path.resolve(process.env.ZVENFIT_FRONTEND_PATH)
   : path.resolve(__dirname, '../zvenfit-frontend');
 const isCI = Boolean(process.env.CI);
+const cookieProfile = process.env.ZVENFIT_COOKIE_E2E_PROFILE;
+const bfcache = cookieProfile === 'bfcache';
 
 export default defineConfig({
   testDir: './tests',
-  testIgnore: 'staging/**',
+  testIgnore: cookieProfile ? [] : 'staging/**',
+  testMatch:
+    cookieProfile === 'fixture' ? 'staging/cookie-consent.spec.ts' :
+    bfcache ? 'staging/cookie-bfcache.spec.ts' :
+    cookieProfile === 'disabled' ? 'staging/cookie-production.spec.ts' : undefined,
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
@@ -32,7 +38,20 @@ export default defineConfig({
     screenshot: isCI ? 'off' : 'only-on-failure',
     video: isCI ? 'off' : 'retain-on-failure',
   },
-  projects: [
+  projects: bfcache ? [{
+    name: 'chromium-bfcache',
+    use: {
+      ...devices['Desktop Chrome'],
+      channel: 'chromium',
+      trace: 'off',
+      screenshot: 'off',
+      video: 'off',
+      launchOptions: {
+        ignoreDefaultArgs: ['--disable-back-forward-cache'],
+        args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+      },
+    },
+  }] : [
     {
       name: 'chromium-desktop',
       use: { ...devices['Desktop Chrome'] },

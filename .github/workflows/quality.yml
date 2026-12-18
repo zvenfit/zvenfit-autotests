@@ -35,7 +35,11 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: zvenfit/zvenfit-frontend
-          ref: ${{ github.event.pull_request.number == 2 && 'ea6d795f6797609bf2069e3a610617faef704e9b' || github.event.pull_request.number == 3 && '59f4b56d353c6071c89b154e0f2a7ccadb62529c' || 'main' }}
+          ref: ${{
+            github.event.pull_request.number == 2 && 'ea6d795f6797609bf2069e3a610617faef704e9b' ||
+            github.event.pull_request.number == 3 && '59f4b56d353c6071c89b154e0f2a7ccadb62529c' ||
+            (github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository) && 'b2ed25b9832343387930dc51549cd40f94154591' ||
+            'main' }}
           path: zvenfit-frontend
           persist-credentials: false
 
@@ -61,6 +65,7 @@ jobs:
         env:
           NODE_ENV: development
           ASSET_VERSION: ci-${{ github.sha }}
+          COOKIE_FIXTURE_ORIGIN: http://127.0.0.1:43987
         run: npm run build
 
       - name: Install Chromium
@@ -70,3 +75,24 @@ jobs:
       - name: Typecheck and test
         working-directory: zvenfit-autotests
         run: npm run check
+
+      - name: Check consent in desktop and mobile Chromium
+        if: github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: zvenfit-autotests
+        env:
+          ZVENFIT_COOKIE_E2E_PROFILE: fixture
+        run: |
+          export ZVENFIT_COOKIE_WEBFLOW_ASSETS="$RUNNER_TEMP/cookie-webflow"
+          mkdir -p "$ZVENFIT_COOKIE_WEBFLOW_ASSETS"
+          cdn=https://storage.yandexcloud.net/zvenfit/v2
+          for asset in css/normalize.min.css css/webflow.min.css js/jquery-3.5.1.min.js js/webflow.js; do
+            curl --fail --silent --show-error --retry 2 --max-time 30 "$cdn/$asset" -o "$ZVENFIT_COOKIE_WEBFLOW_ASSETS/${asset##*/}"
+          done
+          npm test
+
+      - name: Check consent across BFCache restores
+        if: github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: zvenfit-autotests
+        env:
+          ZVENFIT_COOKIE_E2E_PROFILE: bfcache
+        run: npm test -- --workers=1

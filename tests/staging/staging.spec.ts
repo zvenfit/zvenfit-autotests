@@ -63,7 +63,13 @@ test('rejects unauthenticated access at the gateway', async () => {
 });
 
 test('serves an authenticated noindex build without production analytics', async ({ page }) => {
-  const response = await page.goto('/');
+  const [response, beacon] = await Promise.all([
+    page.goto('/'),
+    page.waitForResponse(response => response.url() === STAGING_ORIGIN + '/api/traffic' &&
+      response.request().method() === 'POST'),
+  ]);
+  expect(beacon.status()).toBe(204);
+  expect(beacon.request().postDataJSON()).toMatchObject({ url: STAGING_ORIGIN + '/', webdriver: true });
 
   expect(response?.status()).toBe(200);
   await expectStagingLocation(page, '/');

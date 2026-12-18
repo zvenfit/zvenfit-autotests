@@ -12,6 +12,8 @@ const frontendRoot = process.env.ZVENFIT_FRONTEND_PATH
   ? path.resolve(process.env.ZVENFIT_FRONTEND_PATH)
   : path.resolve(process.cwd(), '../zvenfit-frontend');
 const siteRoot = path.join(frontendRoot, 'dist');
+const bfcache = process.env.ZVENFIT_COOKIE_E2E_PROFILE === 'bfcache';
+const cacheControl = bfcache ? 'private, max-age=0' : 'no-store';
 
 const contentTypes: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -54,6 +56,18 @@ function resolveRequestPath(rawUrl: string): string | null {
 }
 
 const server = createServer((request, response) => {
+  // Routing requests through Playwright would disable Chromium's back/forward cache.
+  if (bfcache && request.method === 'GET' && request.url === '/js/traffic-config.js') {
+    response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': cacheControl });
+    response.end("window.ZVENFIT_TRAFFIC_API = '/api/traffic';");
+    return;
+  }
+  if (bfcache && request.method === 'POST' &&
+      (request.url === '/js/cookie-analytics-frame.html' || request.url === '/api/traffic')) {
+    request.resume();
+    response.writeHead(204).end();
+    return;
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD' });
     response.end();
@@ -75,7 +89,7 @@ const server = createServer((request, response) => {
 
   if (request.method === 'HEAD') {
     response.writeHead(200, {
-      'Cache-Control': 'no-store',
+      'Cache-Control': cacheControl,
       'Content-Type': contentTypes[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream',
     });
     response.end();
@@ -92,7 +106,7 @@ const server = createServer((request, response) => {
     }
 
     response.writeHead(200, {
-      'Cache-Control': 'no-store',
+      'Cache-Control': cacheControl,
       'Content-Length': contents.byteLength,
       'Content-Type': contentTypes[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream',
     });
