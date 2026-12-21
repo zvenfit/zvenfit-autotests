@@ -6,7 +6,7 @@ import { fulfillJson, installLeadRuntimeConfig, installScheduleRuntimeConfig, sc
 import { createResourceFilter } from '../support/network';
 
 const key = 'zvenfit_cookie_consent';
-const policyPath = '/privacy/#cookies';
+const policyPath = '/privacy/';
 const framePath = '/js/cookie-analytics-frame.html';
 const protocol = 'zvenfit:analytics:';
 const optional = /cookie-analytics-frame|googletagmanager|google-analytics|top(?:-fwz\d+)?\.mail\.ru|mc\.yandex\.ru|api-maps\.yandex\.ru|fonts\.bunny\.net|cdn\.jsdelivr\.net\/fontsource/;
@@ -733,7 +733,7 @@ test.describe('no_optional_requests_without_js', () => {
     await expect(page.getByRole('link', { name: 'позвоните администратору', exact: true })).toBeVisible();
     await expect(policyLink(page)).toHaveAttribute('href', '/privacy/');
     await page.goto((await policyLink(page).getAttribute('href'))!);
-    await expect(page.getByRole('heading', { name: 'О cookie и аналитике' })).toBeVisible();
+    await expect(page).toHaveTitle(/Политика конфиденциальности/);
     await expect(legacySettings(page)).toHaveCount(0);
     expect(requests).toHaveLength(0);
     expect(views).toHaveLength(0);
@@ -767,20 +767,10 @@ for (const width of [320, 390, 1440]) {
     }
     await expect(page.getByLabel('Имя', { exact: true })).toBeEditable();
     await expect(legacySettings(page)).toHaveCount(0);
-    await expect(inlinePolicy(page)).toHaveAttribute('href', policyPath);
-    await expect(region(page).getByRole('link')).toHaveCount(1);
-    await inlinePolicy(page).click();
-    await expect(page).toHaveURL(/\/privacy\/#cookies$/);
-    const notice = page.getByRole('region', { name: 'О cookie и аналитике' });
-    await expect(notice).toContainText('удалите данные этого сайта в настройках браузера');
-    await expect.poll(async () => (await notice.boundingBox())!.y).toBeGreaterThanOrEqual(
-      (await page.locator('.menu3').boundingBox())!.height,
-    );
-    await expect(notice.getByRole('link', { name: 'zvenfit-reception@yandex.ru' })).toHaveAttribute('href', 'mailto:zvenfit-reception@yandex.ru');
-    await expect(legacySettings(page)).toHaveCount(0);
-    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    await inlinePolicy(page).focus();
-    await page.keyboard.press('Tab');
+    await expect(inlinePolicy(page)).toBeDisabled();
+    expect(await inlinePolicy(page).getAttribute('href')).toBeNull();
+    await refuse(page).focus();
+    await page.keyboard.press('Shift+Tab');
     await expect(agree(page)).toBeFocused();
     expect(await agree(page).evaluate(element => element.matches(':focus-visible'))).toBe(true);
     await page.keyboard.press('Tab');

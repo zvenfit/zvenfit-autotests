@@ -14,7 +14,7 @@ test('protected staging uses its selected counter only after consent', async ({ 
   page.on('request', request => {
     if (new URL(request.url()).pathname === framePath) frames.push(request.url());
   });
-  await page.goto('/privacy/#cookies');
+  await page.goto('/privacy/');
   const panel = page.getByRole('region', { name: 'Настройки cookie' });
   await expect(panel).toBeVisible();
   expect(JSON.parse((await panel.getAttribute('data-cookie-consent'))!).mode).toBe('metrika');

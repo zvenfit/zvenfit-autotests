@@ -109,8 +109,7 @@ test('Back from the policy restores the form and hides the prompt after consent'
   const name = page.getByLabel('Имя', { exact: true });
   await name.fill('Тестовое имя');
   const prompt = page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
-  await prompt.getByRole('link', { name: 'cookie и похожие технологии' }).click();
-  await expect(page).toHaveURL(/\/privacy\/#cookies$/);
+  await page.goto('/privacy/');
   await page.getByRole('button', { name: 'Согласен', exact: true }).click();
   await expect.poll(() => hits.length).toBe(1);
   await expect(page.locator(`iframe[src="${framePath}"]`)).toHaveCount(0);

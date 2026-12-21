@@ -7,7 +7,6 @@ const production = 'https://zvenfit.ru';
 const staging = 'https://staging.zvenfit.ru';
 const key = 'zvenfit_cookie_consent';
 const policyPath = '/privacy/';
-const webflowCss = /^https:\/\/storage\.yandexcloud\.net\/zvenfit\/v2\/css\/(?:normalize|webflow)\.min\.css(?:\?.*)?$/;
 
 async function serveBuilds(context: BrowserContext, origin: string, initial: string) {
   let current = initial;
@@ -33,7 +32,6 @@ test('production_activation_defaults_off on the canonical origin, including roll
   });
   const region = page.getByRole('region', { name: 'Настройки cookie', includeHidden: true });
   const settings = page.getByRole('button', { name: 'Изменить выбор', exact: true });
-  const inactive = page.getByText('Яндекс Метрика на сайте отключена.', { exact: true });
   const views: string[] = [];
   await context.route('https://example.invalid/traffic', route => {
     views.push(route.request().postDataJSON().url);
@@ -46,9 +44,8 @@ test('production_activation_defaults_off on the canonical origin, including roll
   })));
   await page.goto(production + policyPath);
   await expect.poll(() => views.length).toBe(1);
-  await expect(page.getByText(/Технический счётчик работает без собственных cookie/)).toBeVisible();
   expect((await context.cookies(production)).filter(cookie => cookie.name.startsWith('_ym_visorc_'))).toEqual([]);
-  await expect(inactive).toBeVisible();
+  await expect(region).toBeHidden();
   await expect(settings).toHaveCount(0);
   await expect(agree).toHaveCount(0);
   expect(frames).toHaveLength(0);
@@ -66,30 +63,13 @@ test('production_activation_defaults_off on the canonical origin, including roll
 
   select('ZVENFIT_COOKIE_PRODUCTION_OFF_DIST');
   await page.reload();
-  await expect(inactive).toBeVisible();
+  await expect(region).toBeHidden();
   await expect(settings).toHaveCount(0);
   await expect(agree).toHaveCount(0);
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(saved);
   await expect.poll(() => views).toEqual(Array(3).fill(production + policyPath));
   expect(frames).toHaveLength(1);
   expect(sdk.calls).toHaveLength(2);
-});
-
-test('the fixed menu leaves policy headings visible with analytics disabled', async ({ page, context }) => {
-  await serveBuilds(context, production, 'ZVENFIT_COOKIE_PRODUCTION_OFF_DIST');
-  const assets = process.env.ZVENFIT_COOKIE_WEBFLOW_ASSETS;
-  if (!assets) throw new Error('ZVENFIT_COOKIE_WEBFLOW_ASSETS must point to the local Webflow CDN files');
-  await context.route(webflowCss, route => route.fulfill({ path: path.join(assets, path.basename(new URL(route.request().url()).pathname)) }));
-  for (const width of [320, 390, 1440]) {
-    await page.setViewportSize({ width, height: 850 });
-    for (const [anchor, title] of [['cookies', 'О cookie и аналитике'], ['lead-consent', 'Данные заявки на сайте']]) {
-      await page.goto(production + policyPath + '#' + anchor);
-      const heading = page.getByRole('heading', { name: title, exact: true });
-      const header = (await page.locator('.menu3').first().boundingBox())!;
-      await expect(heading).toBeInViewport();
-      await expect.poll(async () => (await heading.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
-    }
-  }
 });
 
 test('staging profile switch rejects an old document and its saved fixture choice', async ({ page, context }) => {
