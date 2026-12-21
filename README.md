@@ -78,8 +78,15 @@ node scripts/compare-mobile-pages.cjs before.json after.jsonl
 
 ## Автоматические проверки
 
-GitHub Actions использует два checkout: текущий `zvenfit-autotests` и
-`zvenfit-frontend/main`. Frontend собирается в development-режиме, после чего
+По умолчанию GitHub Actions проверяет текущий `zvenfit-autotests` с
+`zvenfit-frontend/main`. Для связанного PR в этом репозитории добавьте
+в описание отдельную строку `Frontend-PR: N`, где N — номер PR фронта
+в `zvenfit/zvenfit-frontend`. Пока он открыт, CI проверяет подготовленный
+GitHub коммит слияния с `main` и выводит его SHA в лог. После слияния
+используется `main`. Если фронт менялся отдельно, перезапустите проверку
+тестов перед слиянием. Для форков, запуска вручную и push действует `main`.
+
+Frontend собирается в development-режиме, после чего
 запускаются TypeScript и весь локальный Playwright suite. Workflow, которые
 собирают frontend, берут последний патч Node 22 (`check-latest`): сборке нужен
 свежий 22.x, а в кэше раннера он может быть старше.
