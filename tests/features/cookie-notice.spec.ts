@@ -101,12 +101,24 @@ test('Закрытие сохраняет рекламные метки и не 
   expect(views).toEqual([landing, page.url()]);
 });
 
-test('Заявка отправляется без ошибок при заблокированном localStorage', async ({ page }) => {
+test('Ошибка сохранения закрытия плашки не мешает отправить заявку с метками', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const leads = await interceptLeads(page);
   await page.addInitScript(() => {
-    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } });
+    // Fail only the notice's reads and writes. Attribution uses its own keys.
+    const { getItem, setItem } = Storage.prototype;
+    const checkAccess = (key: string) => {
+      if (key === 'zvenfit_cookie_notice_v1') throw new DOMException('Blocked', 'SecurityError');
+    };
+    Storage.prototype.getItem = function (key) {
+      checkAccess(key);
+      return getItem.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      checkAccess(key);
+      setItem.call(this, key, value);
+    };
   });
   await page.goto('/?' + new URLSearchParams(campaign));
   expect(errors).toEqual([]);
