@@ -35,7 +35,12 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: zvenfit/zvenfit-frontend
-          ref: ${{ github.event.pull_request.number == 2 && 'ea6d795f6797609bf2069e3a610617faef704e9b' || github.event.pull_request.number == 3 && '59f4b56d353c6071c89b154e0f2a7ccadb62529c' || 'main' }}
+          ref: ${{
+            github.event.pull_request.number == 2 && 'ea6d795f6797609bf2069e3a610617faef704e9b' ||
+            github.event.pull_request.number == 3 && '59f4b56d353c6071c89b154e0f2a7ccadb62529c' ||
+            (github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository) && '40a1a6d20dde4d42fda664a4f9b5f174ede9a694' ||
+            (github.head_ref == 'test/dev-49-lead-consents' && github.event.pull_request.head.repo.full_name == github.repository) && '98a845770407f83a800ee554aa36baf339910229' ||
+            'main' }}
           path: zvenfit-frontend
           persist-credentials: false
 
