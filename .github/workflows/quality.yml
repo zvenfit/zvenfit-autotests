@@ -38,7 +38,7 @@ jobs:
           ref: ${{
             github.event.pull_request.number == 2 && 'ea6d795f6797609bf2069e3a610617faef704e9b' ||
             github.event.pull_request.number == 3 && '59f4b56d353c6071c89b154e0f2a7ccadb62529c' ||
-            (github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository) && '0ceb1542a0189b7b33944f4e5ea4484ca02364d3' ||
+            (github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository) && '52c930d9696477860161a5504c49c04ef3499d8f' ||
             (github.head_ref == 'test/dev-49-lead-consents' && github.event.pull_request.head.repo.full_name == github.repository) && '98a845770407f83a800ee554aa36baf339910229' ||
             (github.head_ref == 'test/cookie-analytics' && github.event.pull_request.head.repo.full_name == github.repository) && 'd70ac957c413ea542d6c6e52585427550cbc8da5' ||
             'main' }}
