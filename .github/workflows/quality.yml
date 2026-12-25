@@ -2,6 +2,7 @@ name: Playwright quality
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
     branches:
       - master
@@ -29,13 +30,18 @@ jobs:
           path: zvenfit-autotests
           persist-credentials: false
 
-      # Cross-repository PRs are tested against the exact reviewed frontend
-      # revision; master and unrelated PRs use main.
+      - name: Resolve linked frontend PR
+        id: frontend
+        working-directory: zvenfit-autotests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/frontend-revision.cjs
+
       - name: Checkout frontend revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: zvenfit/zvenfit-frontend
-          ref: ${{ github.event.pull_request.number == 2 && 'ea6d795f6797609bf2069e3a610617faef704e9b' || github.event.pull_request.number == 3 && '59f4b56d353c6071c89b154e0f2a7ccadb62529c' || 'main' }}
+          ref: ${{ steps.frontend.outputs.ref }}
           path: zvenfit-frontend
           persist-credentials: false
 
