@@ -11,12 +11,21 @@ function frontendRevision(event, getPullRequest) {
 
   const links = (pr.body || '').split(/\r?\n/).filter(line => line.startsWith('Frontend-PR:'));
   if (!links.length) return 'main';
-  const number = /^Frontend-PR:\s*([1-9]\d*)\s*$/.exec(links[0])?.[1];
+  const [, number, parentNumber] = /^Frontend-PR:\s*([1-9]\d*)(?: on ([1-9]\d*))?\s*$/.exec(links[0]) || [];
   if (links.length !== 1 || !number) throw new Error('Expected one Frontend-PR field with a positive PR number');
 
   const frontend = getPullRequest(number);
-  if (frontend.base.ref !== 'main') throw new Error('The frontend PR must target main');
-  if (frontend.merged) return 'main';
+  if (parentNumber) {
+    if (!pr.draft || !frontend.draft || frontend.merged) throw new Error('Only paired drafts may use a parent PR');
+    const parent = getPullRequest(parentNumber);
+    if (parent.state !== 'open' || parent.base.ref !== 'main' ||
+        parent.head.repo?.full_name !== repository || parent.head.ref !== frontend.base.ref) {
+      throw new Error('The frontend draft must target the declared open parent PR');
+    }
+  } else {
+    if (frontend.base.ref !== 'main') throw new Error('The frontend PR must target main');
+    if (frontend.merged) return 'main';
+  }
   if (frontend.state !== 'open' || frontend.head.repo?.full_name !== repository) {
     throw new Error('Expected an open frontend PR from the same repository');
   }

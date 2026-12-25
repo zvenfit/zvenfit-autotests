@@ -43,3 +43,22 @@ test('a malformed or unavailable pairing fails instead of testing the wrong comm
     assert.throws(() => frontendRevision(event('Frontend-PR: 9'), () => ({ ...frontend, ...override })));
   }
 });
+
+test('stacked drafts only accept the declared parent PR from the frontend repository', () => {
+  const paired = event('Frontend-PR: 164 on 150');
+  paired.pull_request.draft = true;
+  const parent = { ...frontend, head: { ...frontend.head, ref: 'feature/notice' } };
+  const draft = { ...frontend, draft: true, base: { ref: parent.head.ref } };
+  const lookup = id => id === '164' ? draft : parent;
+  assert.equal(frontendRevision(paired, lookup), draft.merge_commit_sha);
+  assert.throws(() => frontendRevision(event('Frontend-PR: 164 on 150'), lookup));
+  for (const change of [{ draft: false }, { head: { repo: null } }, { merged: true }]) {
+    assert.throws(() => frontendRevision(paired, id => id === '164' ? { ...draft, ...change } : parent));
+  }
+  for (const change of [
+    { state: 'closed' }, { base: { ref: 'elsewhere' } },
+    { head: { ...parent.head, ref: 'other' } }, { head: { ...parent.head, repo: null } },
+  ]) {
+    assert.throws(() => frontendRevision(paired, id => id === '164' ? draft : { ...parent, ...change }));
+  }
+});

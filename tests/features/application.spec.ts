@@ -62,7 +62,7 @@ test.describe('Форма заявки с полностью локальным 
     expect(payload?.submission_id).toMatch(/^[0-9a-f-]{36}$/i);
   });
 
-  test('передаёт актуальную UTM-атрибуцию', async ({ page }) => {
+  test('отправляет заявку без UTM-меток и click ID', async ({ page }) => {
     let payload: LeadPayload | undefined;
     await page.route('https://api.local.test/lead', async route => {
       payload = route.request().postDataJSON() as LeadPayload;
@@ -71,16 +71,10 @@ test.describe('Форма заявки с полностью локальным 
 
     const application = new ApplicationPage(page);
     await application.open('?utm_source=e2e&utm_medium=local&utm_campaign=current-site&gclid=test-click');
-    await application.fill();
-    await application.submit.click();
+    await application.fillAndSubmit();
 
     await expect(application.success).toBeVisible();
-    expect(payload?.utm).toEqual({
-      utm_source: 'e2e',
-      utm_medium: 'local',
-      utm_campaign: 'current-site',
-      gclid: 'test-click',
-    });
+    expect(payload).not.toHaveProperty('utm');
   });
 
   test('повторяет временно упавшую отправку с тем же submission_id', async ({ page }) => {

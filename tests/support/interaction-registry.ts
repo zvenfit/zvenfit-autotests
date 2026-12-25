@@ -6,7 +6,7 @@ export const interactionKinds = [
   'email',
   'history-back',
   'lead-submit',
-  'cookie-notice',
+  'cookie-consent',
   'mobile-menu',
   'webflow-slider',
   'reviews-carousel',
@@ -27,7 +27,7 @@ export type InteractionSnapshot = {
   ariaLabel: string;
   dataBack: boolean;
   dataCoachesToggle: boolean;
-  cookieDismiss: boolean;
+  cookieChoice: 'allow' | 'deny' | null;
   selectorHint: string;
 };
 
@@ -66,8 +66,8 @@ export function classifyInteraction(item: InteractionSnapshot): ClassifiedIntera
     }
   } else if (item.tag === 'input' && item.type === 'submit') {
     kind = 'lead-submit';
-  } else if (item.tag === 'button' && item.cookieDismiss) {
-    kind = 'cookie-notice';
+  } else if (item.tag === 'button' && item.cookieChoice) {
+    kind = 'cookie-consent';
   } else if (item.dataCoachesToggle) {
     kind = 'coaches-toggle';
   } else if (hasClass('w-dropdown-toggle')) {
@@ -92,7 +92,7 @@ export const behaviorCoverage: Record<Exclude<InteractionKind, 'external-navigat
   'fragment-navigation': 'tests/features/ui-controls.spec.ts',
   'history-back': 'tests/features/ui-controls.spec.ts',
   'lead-submit': 'tests/features/application.spec.ts (API always intercepted)',
-  'cookie-notice': 'tests/features/cookie-notice.spec.ts',
+  'cookie-consent': 'tests/staging/cookie-consent.spec.ts',
   'mobile-menu': 'tests/features/ui-controls.spec.ts',
   'webflow-slider': 'tests/features/ui-controls.spec.ts',
   'reviews-carousel': 'tests/features/ui-controls.spec.ts',

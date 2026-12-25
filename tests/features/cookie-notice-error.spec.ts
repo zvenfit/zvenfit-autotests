@@ -19,7 +19,7 @@ for (const status of [429, 500]) {
     await page.route(api, route => fulfillJson(route, 200, { ok: true }));
     await page.route(api, route => fulfillJson(route, status, { ok: false }), { times: 1 });
     const form = new ApplicationPage(page);
-    const notice = page.getByRole('complementary', { name: 'Уведомление о cookie' });
+    const notice = page.getByRole('region', { name: 'Настройки cookie' });
     await form.open();
     await page.evaluate(async () => { await document.fonts.ready; });
     await expect(notice).toBeInViewport();

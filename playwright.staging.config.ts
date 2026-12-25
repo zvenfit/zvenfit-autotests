@@ -24,6 +24,7 @@ if (!username || !password) {
 }
 
 const isCI = Boolean(process.env.CI);
+const metrika = process.env.ZVENFIT_COOKIE_E2E_PROFILE === 'staging-metrika';
 
 // Staging sits behind a shared cloud ingress that may drop TCP handshakes. The
 // browser reaches it through a local CONNECT proxy that re-dials the origin on
@@ -38,6 +39,8 @@ if (!Number.isInteger(proxyPort) || proxyPort < 1024 || proxyPort > 65_535) {
 
 export default defineConfig({
   testDir: './tests/staging',
+  testMatch: metrika ? 'cookie-staging-metrika.spec.ts' : undefined,
+  testIgnore: metrika ? [] : ['cookie-production.spec.ts', 'cookie-bfcache.spec.ts', 'cookie-staging-metrika.spec.ts'],
   fullyParallel: false,
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,

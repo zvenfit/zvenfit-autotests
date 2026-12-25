@@ -13,7 +13,7 @@ test.describe('Реестр всех интерактивных элементо
     expect(Object.keys(behaviorCoverage).sort()).toEqual(
       [
         'coaches-toggle',
-        'cookie-notice',
+        'cookie-consent',
         'fragment-navigation',
         'history-back',
         'horizontal-accordion',
@@ -49,7 +49,7 @@ test.describe('Реестр всех интерактивных элементо
             ariaLabel: element.getAttribute('aria-label') ?? '',
             dataBack: element.hasAttribute('data-back'),
             dataCoachesToggle: element.hasAttribute('data-coaches-toggle'),
-            cookieDismiss: element.hasAttribute('data-cookie-dismiss'),
+            cookieChoice: element.hasAttribute('data-cookie-allow') ? 'allow' : element.hasAttribute('data-cookie-deny') ? 'deny' : null,
             selectorHint: `${element.tagName.toLowerCase()}[${index}]${element.id ? `#${element.id}` : ''}`,
           } satisfies InteractionSnapshot;
         }),

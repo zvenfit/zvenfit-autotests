@@ -2,7 +2,7 @@
 
 Новый проект e2e-автотестов для [zvenfit.ru](https://zvenfit.ru) на TypeScript и Playwright.
 
-По умолчанию Playwright раздаёт свежую сборку соседнего `../zvenfit-frontend/dist` на `http://127.0.0.1:4173` встроенным локальным сервером в режиме read-only. Соседний репозиторий не пересобирается и не изменяется. Маршруты автоматически читаются из актуального `dist/sitemap.xml`, поэтому новые страницы попадают в контрактный набор без ручного списка.
+По умолчанию Playwright раздаёт свежую сборку соседнего `../zvenfit-frontend/dist` на `http://127.0.0.1:43987` встроенным локальным сервером в режиме read-only. Соседний репозиторий не пересобирается и не изменяется. Маршруты автоматически читаются из актуального `dist/sitemap.xml`, поэтому новые страницы попадают в контрактный набор без ручного списка.
 
 Функциональные тесты формы и расписания подменяют runtime-конфиги и перехватывают API-запросы в браузере: заявки не создаются, YDB/Fitbase не используются. Production-набор остаётся строго read-only.
 
@@ -34,6 +34,16 @@ npm run test:prod     # read-only проверка https://zvenfit.ru
 npm run test:staging  # protected staging smoke; нужны только Basic Auth env
 npm run report        # открыть последний HTML-отчёт
 ```
+
+## Локальные проверки настроек cookie
+
+Для fixture соберите соседний frontend командой `NODE_ENV=development COOKIE_FIXTURE_ORIGIN=http://127.0.0.1:43987 npm run build`. Подготовьте в локальном каталоге `normalize.min.css`, `webflow.min.css`, `jquery-3.5.1.min.js` и `webflow.js` по адресам из HTML этой сборки. Передайте каталог в `ZVENFIT_COOKIE_WEBFLOW_ASSETS` при запуске `ZVENFIT_COOKIE_E2E_PROFILE=fixture npm test -- --project=chromium-desktop`. Сценарии локально обслуживают Webflow, перехватывают POST формы, запросы fixture и технические просмотры. Оставьте для этой сборки стандартный `TRAFFIC_API_URL` (`http://localhost:3000/traffic`). Проверяем один технический просмотр при загрузке документа, отсутствие повторов после нажатия кнопок и отсутствие запросов на 404 и без JavaScript.
+
+Для проверки Back/Forward Cache запустите `ZVENFIT_COOKIE_E2E_PROFILE=bfcache npm test -- --project=chromium-bfcache` с той же loopback-сборкой и установленным полным Chromium (`npx playwright install chromium`). `ZVENFIT_FRONTEND_PATH` может указать каталог, содержащий `dist`.
+
+Для проверки переключения сборок запустите `ZVENFIT_COOKIE_E2E_PROFILE=disabled PLAYWRIGHT_BASE_URL=https://zvenfit.ru npm test -- --project=chromium-desktop`. Укажите пути к четырём каталогам `dist` через `ZVENFIT_COOKIE_PRODUCTION_OFF_DIST`, `ZVENFIT_COOKIE_PRODUCTION_ON_DIST`, `ZVENFIT_COOKIE_STAGING_FIXTURE_DIST` и `ZVENFIT_COOKIE_STAGING_REAL_DIST`. Тесты обслуживают эти сборки на канонических origin через перехват. Для обеих production-сборок задайте `TRAFFIC_API_URL=https://example.invalid/traffic`, для staging — `https://staging.zvenfit.ru/api/traffic`. Для включённых production и staging используйте синтетические ID `90123451` и `90123452`. Для обеих staging-сборок используйте `COOKIE_CONSENT_VERSION=review` и одинаковый TTL.
+
+`npm run test:staging` запускает fixture-сценарии вместе с защищённым smoke. Сценарии cookie перехватывают технические просмотры. Smoke проверяет POST браузера к `/api/traffic` при загрузке главной и ответ 204. Запись `site_page_view` и агрегацию в Monium сверяют отдельно. Для отдельно выбранного `metrika` запустите `ZVENFIT_COOKIE_E2E_PROFILE=staging-metrika ZVENFIT_COOKIE_EXPECTED_STAGING_ID=<тестовый-ID> npm run test:staging`. Оба прогона используют действующие Basic Auth credentials стенда. Проверка профиля `metrika` подменяет SDK и запрос просмотра.
 
 ## Мобильные замеры страниц
 
@@ -85,6 +95,12 @@ node scripts/compare-mobile-pages.cjs before.json after.jsonl
 GitHub коммит слияния с `main` и выводит его SHA в лог. После слияния
 используется `main`. Если фронт менялся отдельно, перезапустите проверку
 тестов перед слиянием. Для форков, запуска вручную и push действует `main`.
+
+Для двух связанных черновиков поверх ещё открытого PR используйте
+`Frontend-PR: 164 on 150`. В этом примере CI проверяет слияние #164 с
+веткой #150. Родительский PR должен быть открыт в том же репозитории
+фронта и направлен в `main`. После смены базы #164 на `main` оставьте
+только `Frontend-PR: 164`.
 
 Frontend собирается в development-режиме, после чего
 запускаются TypeScript и весь локальный Playwright suite. Workflow, которые
