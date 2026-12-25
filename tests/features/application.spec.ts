@@ -43,10 +43,10 @@ test.describe('Форма заявки с полностью локальным 
     test(`Заглушки документов при ${width} px не открывают страницы и не меняют отметки`, async ({ page, hasTouch }) => {
       await page.setViewportSize({ width, height: 760 });
       const application = new ApplicationPage(page);
-      await application.open();
-      const formUrl = page.url();
-
       for (const name of ['обработку персональных данных', 'рекламные рассылки']) {
+        await application.open();
+        const formUrl = page.url();
+        await application.fill();
         await application.clickDisabledDocument(name, hasTouch);
         await expect(page).toHaveURL(formUrl);
         expect(page.context().pages()).toHaveLength(1);
@@ -98,6 +98,7 @@ test.describe('Форма заявки с полностью локальным 
     await application.advertisingConsent.check();
     await application.submit.click();
 
+    await expect(application.success).toBeVisible();
     await expect(application.success).toContainText('Спасибо! Ваша заявка получена!');
     await application.expectConsentsReset();
     expect(payload).toEqual({
