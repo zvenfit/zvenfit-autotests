@@ -23,8 +23,7 @@ for (const status of [429, 500]) {
     await form.open();
     await page.evaluate(async () => { await document.fonts.ready; });
     await expect(notice).toBeInViewport();
-    await form.fill();
-    await form.submit.click();
+    await form.fillAndSubmit();
     await expect(form.error).toBeFocused();
     await expect(form.error).toContainText(status === 429 ? 'Слишком много попыток' : 'Не удалось отправить');
 

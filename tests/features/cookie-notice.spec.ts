@@ -56,15 +56,6 @@ async function interceptLeads(page: Page) {
   return leads;
 }
 
-async function submitLead(page: Page, form: ApplicationPage) {
-  await form.fill();
-  // DEV-49 can ship independently from the notice.
-  const consent = page.getByRole('checkbox', { name: /согласие на обработку персональных данных/ });
-  if (await consent.count()) await consent.check();
-  await form.submit.click();
-  await expect(form.success).toBeVisible();
-}
-
 test('Закрытие сохраняет рекламные метки и не дублирует технический просмотр', async ({ page }) => {
   const views: string[] = [];
   const leads = await interceptLeads(page);
@@ -95,7 +86,8 @@ test('Закрытие сохраняет рекламные метки и не 
   expect(new URL(page.url()).search).toBe('');
   await expect(notice(page)).toBeHidden();
   await expect.poll(() => views).toEqual([landing, page.url()]);
-  await submitLead(page, form);
+  await form.fillAndSubmit();
+  await expect(form.success).toBeVisible();
   expect(leads).toHaveLength(1);
   expect(leads[0].utm).toEqual(campaign);
   expect(views).toEqual([landing, page.url()]);
@@ -129,7 +121,8 @@ test('Ошибка сохранения закрытия плашки не ме�
   await form.open();
   await expect(dismiss(page)).toBeVisible();
   await dismiss(page).click();
-  await submitLead(page, form);
+  await form.fillAndSubmit();
+  await expect(form.success).toBeVisible();
   expect(leads).toHaveLength(1);
   expect(leads[0].utm).toEqual(campaign);
   expect(errors).toEqual([]);

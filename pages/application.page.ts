@@ -51,4 +51,12 @@ export class ApplicationPage {
       await this.telegramUsername.fill(values.telegramUsername);
     }
   }
+
+  async fillAndSubmit(): Promise<void> {
+    await this.fill();
+    // The cookie notice can ship before or after the required checkbox in DEV-49.
+    const consent = this.page.getByRole('checkbox', { name: /согласие на обработку персональных данных/ });
+    if (await consent.count()) await consent.check();
+    await this.submit.click();
+  }
 }
