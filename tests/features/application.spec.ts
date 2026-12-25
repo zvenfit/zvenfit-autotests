@@ -71,8 +71,7 @@ test.describe('Форма заявки с полностью локальным 
 
     const application = new ApplicationPage(page);
     await application.open('?utm_source=e2e&utm_medium=local&utm_campaign=current-site&gclid=test-click');
-    await application.fill();
-    await application.submit.click();
+    await application.fillAndSubmit();
 
     await expect(application.success).toBeVisible();
     expect(payload).not.toHaveProperty('utm');

@@ -356,8 +356,7 @@ test('one_hit_no_preconsent_replay across form submission, choices and reload', 
   });
   const application = new ApplicationPage(page);
   await fixture(page, '/forma-dlya-zayavki/?utm_source=fixture');
-  await application.fill();
-  await application.submit.click();
+  await application.fillAndSubmit();
   await expect(application.success).toBeVisible();
   expect(hits).toHaveLength(0);
   await agree(page).evaluate(button => { const action = button as HTMLButtonElement; action.click(); action.click(); });
@@ -696,8 +695,7 @@ test('analytics_timeout_leaves_site_working with form and schedule', async ({ pa
   await script.ready;
   try {
     const application = new ApplicationPage(page);
-    await application.fill();
-    await application.submit.click();
+    await application.fillAndSubmit();
     await expect(application.success).toBeVisible();
   } finally {
     script.release();
