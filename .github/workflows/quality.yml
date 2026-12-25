@@ -2,6 +2,7 @@ name: Playwright quality
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
     branches:
       - master
@@ -29,19 +30,18 @@ jobs:
           path: zvenfit-autotests
           persist-credentials: false
 
-      # Cross-repository PRs are tested against the exact reviewed frontend
-      # revision; master and unrelated PRs use main.
+      - name: Resolve linked frontend PR
+        id: frontend
+        working-directory: zvenfit-autotests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/frontend-revision.cjs
+
       - name: Checkout frontend revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: zvenfit/zvenfit-frontend
-          ref: ${{
-            github.event.pull_request.number == 2 && 'ea6d795f6797609bf2069e3a610617faef704e9b' ||
-            github.event.pull_request.number == 3 && '59f4b56d353c6071c89b154e0f2a7ccadb62529c' ||
-            (github.head_ref == 'test/cookie-consent' && github.event.pull_request.head.repo.full_name == github.repository) && '52c930d9696477860161a5504c49c04ef3499d8f' ||
-            (github.head_ref == 'test/dev-49-lead-consents' && github.event.pull_request.head.repo.full_name == github.repository) && '98a845770407f83a800ee554aa36baf339910229' ||
-            (github.head_ref == 'test/cookie-analytics' && github.event.pull_request.head.repo.full_name == github.repository) && 'd70ac957c413ea542d6c6e52585427550cbc8da5' ||
-            'main' }}
+          ref: ${{ steps.frontend.outputs.ref }}
           path: zvenfit-frontend
           persist-credentials: false
 
@@ -79,7 +79,6 @@ jobs:
         run: npm run check
 
       - name: Check consent in desktop and mobile Chromium
-        if: github.head_ref == 'test/cookie-analytics' && github.event.pull_request.head.repo.full_name == github.repository
         working-directory: zvenfit-autotests
         env:
           ZVENFIT_COOKIE_E2E_PROFILE: fixture
@@ -93,7 +92,6 @@ jobs:
           npm test
 
       - name: Check consent across BFCache restores
-        if: github.head_ref == 'test/cookie-analytics' && github.event.pull_request.head.repo.full_name == github.repository
         working-directory: zvenfit-autotests
         env:
           ZVENFIT_COOKIE_E2E_PROFILE: bfcache
